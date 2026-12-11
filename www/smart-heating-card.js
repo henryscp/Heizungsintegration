@@ -1,11 +1,51 @@
 /* Smart Heating Control: responsive overview with an in-card room detail dialog. */
+const SMART_HEATING_VERSION = "0.4.0";
+const SMART_HEATING_PROFILE_FIELDS = [
+  ["normal_temperature", "Normal"],
+  ["night_temperature", "Nacht"],
+  ["comfort_temperature", "Komfort"],
+  ["eco_temperature", "Eco"],
+  ["away_temperature", "Abwesend"],
+];
+
 class SmartHeatingCard extends HTMLElement {
-  setConfig(config) {
-    if (!Array.isArray(config.rooms) || config.rooms.length === 0) {
-      throw new Error("Add at least one room with a climate entity.");
+  constructor() {
+    super();
+    this.attachShadow({ mode: "open" });
+    this._profileTempsDraft = null;
+    this.shadowRoot.addEventListener("input", (event) => {
+      if (!event.target.matches("[data-profile-temperature]")) return;
+      this._profileTempsDraft = {};
+      this.shadowRoot.querySelectorAll("[data-profile-temperature]").forEach((input) => {
+        this._profileTempsDraft[input.dataset.profileTemperature] = input.value;
+      });
+    });
+    this.shadowRoot.addEventListener("click", (event) => this._handleCardClick(event));
+  }
+
+  async _handleCardClick(event) {
+    const button = event.target.closest("[data-action='save-profile-temperatures']");
+    if (!button) return;
+    const values = {};
+    this.shadowRoot.querySelectorAll("[data-profile-temperature]").forEach((input) => {
+      values[input.dataset.profileTemperature] = Number(input.value);
+    });
+    const status = this.shadowRoot.querySelector("[data-profile-save-status]");
+    button.disabled = true;
+    try {
+      await this._hass.callService("smart_heating", "set_global_settings", values);
+      this._profileTempsDraft = Object.fromEntries(Object.entries(values).map(([key, value]) => [key, String(value)]));
+      if (status) status.textContent = "Profiltemperaturen gespeichert.";
+    } catch (error) {
+      if (status) status.textContent = error.message || "Speichern fehlgeschlagen.";
+    } finally {
+      button.disabled = false;
     }
-    this.config = config;
-    if (!this.shadowRoot) this.attachShadow({ mode: "open" });
+  }
+
+  setConfig(config) {
+    if (config.rooms !== undefined && !Array.isArray(config.rooms)) throw new Error("rooms must be a list when provided.");
+    this.config = { ...config, rooms: config.rooms || [] };
     this.render();
   }
 
@@ -16,10 +56,42 @@ class SmartHeatingCard extends HTMLElement {
 
   getCardSize() { return Math.max(3, (this.config?.rooms?.length || 2) * 2); }
 
+  _discoverRooms() {
+    const groups = new Map();
+    let profileEntityId;
+    for (const entity of Object.values(this._hass?.states || {})) {
+      const attributes = entity.attributes || {};
+      if (attributes.smart_heating_global_profile) profileEntityId = entity.entity_id;
+      if (!attributes.smart_heating_room_id) continue;
+      const id = attributes.smart_heating_room_id;
+      if (!groups.has(id)) groups.set(id, { room_id: id, metrics: {} });
+      const room = groups.get(id);
+      if (attributes.smart_heating_metric) room.metrics[attributes.smart_heating_metric] = entity.entity_id;
+      room.name = attributes.room_name || room.name;
+      room.climate = attributes.climate_entity || room.climate;
+      room.pilot = Boolean(attributes.office_pilot);
+    }
+    return [...groups.values()].map((room) => ({
+      ...room,
+      temperature: room.metrics.current_temperature,
+      demand: room.metrics.demand,
+      decision: room.metrics.decision,
+      warmup: room.metrics.warmup_rate,
+      residual: room.metrics.residual_heat,
+      profile: profileEntityId,
+      clear_override: true,
+    }));
+  }
+
   render() {
-    const rooms = this.config.rooms;
+    const rooms = this.config.rooms.length ? this.config.rooms : this._discoverRooms();
+    const focusedProfile = this.shadowRoot.activeElement?.dataset?.profileTemperature;
     const states = (id) => this._hass?.states?.[id];
     const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+    const profileEntity = Object.values(this._hass?.states || {}).find((entity) => entity.attributes?.smart_heating_global_profile);
+    const savedProfileTemps = profileEntity?.attributes?.profile_temperatures || {};
+    if (this._profileTempsDraft && SMART_HEATING_PROFILE_FIELDS.every(([key]) => Number(savedProfileTemps[key]) === Number(this._profileTempsDraft[key]))) this._profileTempsDraft = null;
+    const profileTemps = this._profileTempsDraft || savedProfileTemps;
     this.shadowRoot.innerHTML = `
       <style>
         :host{display:block;color:var(--primary-text-color);font-family:var(--paper-font-body1_-_font-family,inherit)}
@@ -27,6 +99,11 @@ class SmartHeatingCard extends HTMLElement {
         header{padding:22px 24px 14px;display:flex;align-items:center;justify-content:space-between;gap:12px}
         h2{font-size:1.15rem;margin:0;font-weight:650;letter-spacing:-.02em} .caption{color:var(--secondary-text-color);font-size:.84rem;margin-top:5px}
         .count{border-radius:999px;background:var(--secondary-background-color);padding:7px 11px;font-size:.78rem;color:var(--secondary-text-color)}
+        .version{border:1px solid var(--divider-color);border-radius:999px;padding:5px 9px;color:var(--primary-color);font-size:.7rem;font-weight:700;margin-right:8px}
+        .profiles{margin:0 16px 10px;padding:16px;border:1px solid var(--divider-color);border-radius:16px;background:var(--secondary-background-color)}
+        .profiles-head,.profiles-foot{display:flex;align-items:center;justify-content:space-between;gap:12px}.profiles h3{margin:0;font-size:.95rem}.profiles p,.profiles-foot span{margin:4px 0 0;color:var(--secondary-text-color);font-size:.75rem}
+        .profile-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px;margin-top:12px}.profile-field{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:1px solid var(--divider-color);border-radius:10px;background:var(--card-background-color);font-size:.78rem}.profile-field input{width:62px;border:1px solid var(--divider-color);border-radius:7px;background:var(--secondary-background-color);color:var(--primary-text-color);padding:7px 5px;text-align:right;font:inherit}.profile-field em{font-style:normal;color:var(--secondary-text-color)}
+        .profiles-foot{margin-top:10px}.profiles-foot button{border:0;border-radius:999px;padding:9px 14px;background:var(--primary-color);color:var(--text-primary-color,#fff);font:inherit;font-size:.75rem;font-weight:650;cursor:pointer}.profiles-foot button:disabled{opacity:.5;cursor:default}
         .grid{padding:8px 16px 18px;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,235px),1fr));gap:12px}
         button.room{font:inherit;text-align:left;color:inherit;border:1px solid var(--divider-color);background:var(--secondary-background-color);border-radius:16px;padding:16px;cursor:pointer;transition:transform .16s,border-color .16s;min-height:145px}
         button.room:hover{transform:translateY(-2px);border-color:var(--primary-color)} button.room:focus-visible{outline:2px solid var(--primary-color)}
@@ -42,7 +119,8 @@ class SmartHeatingCard extends HTMLElement {
         .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px} .actions button{border:0;border-radius:999px;padding:10px 16px;font:inherit;cursor:pointer;background:var(--primary-color);color:var(--text-primary-color,#fff)}.actions .quiet{background:var(--secondary-background-color);color:var(--primary-text-color)}
       </style>
       <ha-card>
-        <header><div><h2>${esc(this.config.title || "Heizung")}</h2><div class="caption">Raumtemperaturen und Heizbedarf</div></div><div class="count">${rooms.length} ${rooms.length === 1 ? "Raum" : "Räume"}</div></header>
+        <header><div><h2>${esc(this.config.title || "Heizung")}</h2><div class="caption">Raumtemperaturen und Heizbedarf</div></div><div><span class="version">v${SMART_HEATING_VERSION}</span><span class="count">${rooms.length} ${rooms.length === 1 ? "Raum" : "Räume"}</span></div></header>
+        <section class="profiles"><div class="profiles-head"><div><h3>Profiltemperaturen</h3><p>Diese fünf Zielwerte gelten hausweit.</p></div></div><div class="profile-grid">${SMART_HEATING_PROFILE_FIELDS.map(([key, label]) => `<label class="profile-field"><span>${label}</span><span><input type="number" min="5" max="30" step="0.5" value="${esc(profileTemps[key] ?? 20)}" data-profile-temperature="${key}"> <em>°C</em></span></label>`).join("")}</div><div class="profiles-foot"><span data-profile-save-status>${profileEntity ? "Änderungen hier speichern oder auf der Seite Heizung bearbeiten." : "Heizungsintegration nicht gefunden."}</span><button data-action="save-profile-temperatures" ${profileEntity ? "" : "disabled"}>Temperaturen speichern</button></div></section>
         <section class="grid">${rooms.map((r,i)=>{
           const climate=states(r.climate), temp=states(r.temperature), demand=states(r.demand);
           const now=temp?.state && !["unknown","unavailable"].includes(temp.state) ? `${Number(temp.state).toFixed(1)}°` : "—";
@@ -53,6 +131,7 @@ class SmartHeatingCard extends HTMLElement {
         }).join("")}</section>
       </ha-card>
       <dialog aria-label="Raumdetails"><div class="detail"></div></dialog>`;
+    if (focusedProfile) this.shadowRoot.querySelector(`[data-profile-temperature="${focusedProfile}"]`)?.focus();
     const dialog=this.shadowRoot.querySelector("dialog"), detail=this.shadowRoot.querySelector(".detail");
     this.shadowRoot.querySelectorAll(".room").forEach((button)=>button.addEventListener("click",()=>{
       const room=rooms[Number(button.dataset.room)], climate=states(room.climate), temp=states(room.temperature), demand=states(room.demand), decision=states(room.decision), profile=states(room.profile), warmup=states(room.warmup), residual=states(room.residual);

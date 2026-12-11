@@ -4,9 +4,9 @@ Eine eigenständige Home-Assistant-Custom-Integration mit einer grafischen Heizu
 
 ## Bedienung
 
-Unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** wählst du Raumname, externen Raumtemperaturfühler und Climate-Thermostat aus. Diese Geräteauswahl bleibt bewusst im Einrichtungsdialog, weil sie installationabhängig ist. Danach erscheint **Heizung** in der Home-Assistant-Seitenleiste.
+Unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** wählst du Raumname, externen Raumtemperaturfühler und Climate-Thermostat aus. Diese Geräteauswahl bleibt bewusst im Einrichtungsdialog, weil sie installationabhängig ist. Danach erscheint **Heizung** in der Home-Assistant-Seitenleiste. Die Integration zeigt ihre Version in der Oberfläche; HACS zeigt bei veröffentlichten Releases die Release-Version.
 
-Die Heizungsseite bietet eine Raumübersicht mit Ist-/Zieltemperatur, Heizbedarf und Sicherheitsstatus, einen Raumdetaildialog für befristete manuelle Änderungen, fünf gemeinsame Temperaturprofile (Normal, Nacht, Komfort, Eco und Abwesend), einen Zeitplan-/Hausmodus sowie einen Wochenplan pro Raum mit Tagesauswahl, Profilstufen und grafischer Zeitachse. Profiltemperaturen, Regelungswerte, Fensterkontakte, Raumanwesenheit und die Personen für die automatische Abwesenheit lassen sich dort ohne Helfer bearbeiten.
+Die Heizungsseite bietet eine Raumübersicht mit Ist-/Zieltemperatur, Heizbedarf und Sicherheitsstatus, einen Raumdetaildialog für befristete manuelle Änderungen, fünf gemeinsame Temperaturprofile (Normal, Nacht, Komfort, Eco und Abwesend), einen Zeitplan-/Hausmodus sowie einen Wochenplan pro Raum mit Tagesauswahl, Profilstufen und grafischer Zeitachse. Einen Tagesplan kannst du auf einen anderen Wochentag kopieren. Profiltemperaturen, Regelungswerte, Fensterkontakte, Raumanwesenheit und die Personen für die automatische Abwesenheit lassen sich dort ohne Helfer bearbeiten.
 
 ## Sicherheit und Regelung
 
@@ -22,6 +22,10 @@ Die Heizungsseite bietet eine Raumübersicht mit Ist-/Zieltemperatur, Heizbedarf
 ## Installation zur Entwicklung
 
 Kopiere `custom_components/smart_heating` nach `config/custom_components/` und starte Home Assistant neu. Füge die Integration über **Einstellungen → Geräte & Dienste** hinzu. Die Integration registriert ihre Seitenleistenoberfläche automatisch; Dashboard-Ressourcen oder eine Lovelace-Karte müssen nicht angelegt werden.
+
+## Optionale Dashboard-Karte
+
+Wenn du die Übersicht und Profiltemperaturen zusätzlich im Dashboard bedienen möchtest, füge unter **Einstellungen → Dashboards → Ressourcen** die JavaScript-Modul-Ressource `/smart-heating/smart-heating-card.js` hinzu. Lege danach eine manuelle Karte mit `type: custom:smart-heating-card` an. Die Karte erkennt die Räume und das globale Heizprofil automatisch; du musst keine Entity-IDs in der Kartenkonfiguration eintragen. Im Kartenbereich **Profiltemperaturen** kannst du Normal, Nacht, Komfort, Eco und Abwesend bearbeiten und speichern. Die Seitenleistenseite **Heizung** bleibt weiterhin verfügbar.
 
 ## Noch vor dem Büro-Pilot zu prüfen
 

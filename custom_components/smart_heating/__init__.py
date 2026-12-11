@@ -48,8 +48,10 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
         return
     if not domain_data.get("panel_assets_registered"):
         panel_file = Path(__file__).parent / "www" / "panel.js"
+        card_file = Path(__file__).parent / "www" / "smart-heating-card.js"
         await hass.http.async_register_static_paths([
-            StaticPathConfig("/smart-heating/panel.js", str(panel_file), cache_headers=False)
+            StaticPathConfig("/smart-heating/panel.js", str(panel_file), cache_headers=False),
+            StaticPathConfig("/smart-heating/smart-heating-card.js", str(card_file), cache_headers=False),
         ])
         domain_data["panel_assets_registered"] = True
     await panel_custom.async_register_panel(
