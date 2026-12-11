@@ -61,8 +61,14 @@ class SmartHeatingPanel extends HTMLElement {
       room.decision = room.metrics.decision?.state || "Noch keine Daten";
       room.overrideSource = meta.override_source;
       room.overrideExpires = meta.override_expires_at;
+      room.windowBlocked = Boolean(meta.window_blocked);
+      room.householdAway = Boolean(meta.household_away);
+      room.roomUnoccupied = Boolean(meta.room_unoccupied);
       return room;
     });
+    this.personEntities = states.filter((entity) => entity.entity_id.startsWith("person."));
+    this.binarySensorEntities = states.filter((entity) => entity.entity_id.startsWith("binary_sensor."));
+    this.householdPresenceEntities = states.find((entity) => entity.attributes?.household_presence_entities)?.attributes.household_presence_entities || [];
     if (!this.selectedRoom || !this.rooms.some((r) => r.id === this.selectedRoom)) this.selectedRoom = this.rooms[0]?.id || null;
     this.profileSelect = states.find((e) => e.attributes?.smart_heating_global_profile)?.entity_id;
     if (this.scheduleDraft?.roomId) {
@@ -86,6 +92,11 @@ class SmartHeatingPanel extends HTMLElement {
 
   _esc(value) {
     return String(value ?? "").replace(/[&<>"']/g, (char) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"})[char]);
+  }
+
+  _entityOptions(entities, selected) {
+    const selectedSet = new Set(selected || []);
+    return entities.map((entity) => `<option value="${this._esc(entity.entity_id)}" ${selectedSet.has(entity.entity_id) ? "selected" : ""}>${this._esc(entity.attributes?.friendly_name || entity.entity_id)} · ${this._esc(entity.entity_id)}</option>`).join("");
   }
 
   _fmt(value) {
@@ -130,10 +141,11 @@ class SmartHeatingPanel extends HTMLElement {
 
   _roomCard(room) {
     const activeOverride = Boolean(room.overrideSource);
+    const statusText = room.windowBlocked ? "Fenster offen / Kontakt nicht verfügbar" : room.householdAway ? "Alle ausgewählten Personen abwesend" : room.roomUnoccupied ? "Raum unbelegt" : activeOverride ? "Manuell" : PROFILE_LABELS[room.profile] || room.profile;
     return `<article class="room-card ${room.officePilot ? "pilot" : ""}" data-action="room" data-room="${this._esc(room.id)}">
       <div class="card-head"><div class="room-mark">${room.officePilot ? "⌂" : "◌"}</div><div class="room-title"><h3>${this._esc(room.name)}</h3><span>${room.officePilot ? "BÜRO-PILOT" : "RAUM"}</span></div><button class="switch ${room.controlEnabled ? "on" : ""}" title="Regelung ${room.controlEnabled ? "aktiv" : "inaktiv"}" data-action="toggle" data-room="${this._esc(room.id)}"><i></i></button></div>
       <div class="temperatures"><div><span>RAUM</span><strong>${this._fmt(room.current)}</strong></div><div class="divider"></div><div><span>ZIEL</span><strong>${this._fmt(room.target)}</strong></div></div>
-      <div class="card-foot"><span class="status ${room.demand ? "heating" : "idle"}"><i></i>${room.demand ? "Heizbedarf" : "Kein Heizbedarf"}</span><span>${activeOverride ? "Manuell" : PROFILE_LABELS[room.profile] || room.profile}</span></div>
+      <div class="card-foot"><span class="status ${room.demand ? "heating" : "idle"}"><i></i>${room.demand ? "Heizbedarf" : "Kein Heizbedarf"}</span><span>${this._esc(statusText)}</span></div>
     </article>`;
   }
 
@@ -161,13 +173,19 @@ class SmartHeatingPanel extends HTMLElement {
       ["overshoot_limit", "Nachwärme-Ausgleich max.", 0, 2, 0.1],
       ["preheat_max_hours", "Vorheizen max.", 0, 4, 0.25],
       ["override_ttl_minutes", "Manuelle Änderung läuft ab (Min.)", 5, 1440, 5],
+      ["presence_timeout_minutes", "Raum gilt nach Inaktivität als leer (Min.)", 1, 240, 1],
     ];
+    const presenceOptions = this._entityOptions(this.personEntities || [], this.householdPresenceEntities || []);
+    const windowOptions = this._entityOptions(this.binarySensorEntities || [], roomSettings.window_sensors || []);
+    const roomPresenceOptions = this._entityOptions(this.binarySensorEntities || [], roomSettings.room_presence_sensors || []);
     return `<section class="page-intro"><div><div class="eyebrow">DEINE HEIZUNG, DEINE REGELN</div><h2>Profile & Temperaturen</h2><p>Die Werte werden von allen Räumen gemeinsam verwendet. Es ist kein Temperatur-Helfer nötig.</p></div><label class="room-picker">Hausmodus<select data-action="mode-select">${["schedule", ...PROFILES].map((p) => `<option value="${p}" ${mode === p ? "selected" : ""}>${PROFILE_LABELS[p]}</option>`).join("")}</select></label></section>
       <section class="settings-panel"><div class="panel-heading"><div><h3>Profiltemperaturen</h3><p>Bearbeite die fünf Zielwerte für alle Räume.</p></div><button class="save-button" data-action="save-global">Temperaturen speichern</button></div><div class="settings-grid">${globalInputs}</div></section>
+      <section class="settings-panel"><div class="panel-heading"><div><h3>Hausweite Anwesenheit</h3><p>Das Profil Abwesend greift nur, wenn alle ausgewählten Personen eindeutig nicht zu Hause sind. Unbekannte Zustände ändern das Profil nicht.</p></div><button class="save-button" data-action="save-household-presence">Personen speichern</button></div><label class="selector-label">Personen für die Anwesenheitserkennung<select multiple size="4" style="width:100%;min-height:96px;margin-top:8px" data-global-presence>${presenceOptions}</select></label><div class="hint">Keine Auswahl bedeutet: Das Abwesenheitsprofil wird nicht automatisch aktiviert.</div></section>
       <section class="settings-panel"><div class="panel-heading"><div><h3>Raumeinstellungen</h3><p>Diese Regelungsdetails gelten nur für den ausgewählten Raum.</p></div><label class="room-picker compact">Raum<select data-action="select-room">${this.rooms.map((item) => `<option value="${this._esc(item.id)}" ${item.id === room.id ? "selected" : ""}>${this._esc(item.name)}</option>`).join("")}</select></label></div>
+      <div class="room-settings-grid selectors"><label><span>Fensterkontakte · offen oder nicht verfügbar sperrt die Heizung</span><select multiple size="4" style="width:100%;min-height:96px;margin-top:8px" data-room-entity-list="window_sensors">${windowOptions}</select></label><label><span>Präsenzsensoren im Raum</span><select multiple size="4" style="width:100%;min-height:96px;margin-top:8px" data-room-entity-list="room_presence_sensors">${roomPresenceOptions}</select></label><label><span>Profil bei länger unbelegtem Raum</span><select data-room-setting-profile>${PROFILES.map((profile) => `<option value="${profile}" ${(roomSettings.unoccupied_profile || "eco") === profile ? "selected" : ""}>${PROFILE_LABELS[profile]}</option>`).join("")}</select></label></div>
       <div class="room-control-row"><div><b>Thermostat aktiv steuern</b><small>Aus bedeutet Beobachtungsmodus: Sollwerte werden angezeigt, aber nicht gesendet.</small></div><button class="switch ${room.controlEnabled ? "on" : ""}" data-action="toggle" data-room="${this._esc(room.id)}"><i></i></button></div>
       <div class="room-control-row"><div><b>Als isolierten Büro-Pilot verwenden</b><small>Markiert diesen Raum als aktuellen Pilot.</small></div><button class="switch ${room.officePilot ? "on" : ""}" data-action="pilot" data-room="${this._esc(room.id)}"><i></i></button></div>
-      <div class="room-settings-grid">${roomFields.map(([key,label,min,max,step]) => `<label><span>${label}</span><div><input type="number" min="${min}" max="${max}" step="${step}" value="${Number(roomSettings[key] ?? ({idle_temperature:16,hysteresis:.3,overshoot_limit:1,preheat_max_hours:2,override_ttl_minutes:120}[key]))}" data-room-setting="${key}" data-focus-key="room-${key}"><em>${key === "override_ttl_minutes" ? "min" : key === "preheat_max_hours" ? "h" : "°C"}</em></div></label>`).join("")}</div>
+      <div class="room-settings-grid">${roomFields.map(([key,label,min,max,step]) => `<label><span>${label}</span><div><input type="number" min="${min}" max="${max}" step="${step}" value="${Number(roomSettings[key] ?? ({idle_temperature:16,hysteresis:.3,overshoot_limit:1,preheat_max_hours:2,override_ttl_minutes:120,presence_timeout_minutes:10}[key]))}" data-room-setting="${key}" data-focus-key="room-${key}"><em>${key === "override_ttl_minutes" || key === "presence_timeout_minutes" ? "min" : key === "preheat_max_hours" ? "h" : "°C"}</em></div></label>`).join("")}</div>
       <div class="room-control-row learning"><div><b>Adaptiv lernen</b><small>Die Regelung beobachtet Aufwärmrate und Nachwärme mit der Zeit.</small></div><button class="switch ${roomSettings.learning_enabled !== false ? "on" : ""}" data-action="learning" data-room="${this._esc(room.id)}"><i></i></button></div>
       <div class="panel-actions"><button class="save-button" data-action="save-room-settings" data-room="${this._esc(room.id)}">Raumeinstellungen speichern</button></div></section>`;
   }
@@ -240,7 +258,8 @@ class SmartHeatingPanel extends HTMLElement {
     if (action === "add-stage" || action === "remove-stage") { const room = this._selected(); if (!room) return; const draft = this._ensureDraft(room); const stages = draft.schedule[String(this.selectedDay)]; if (action === "add-stage") { const last = stages[stages.length - 1]; const next = Math.min(1435, Math.max(this._minutes(last.start) + 60, 360)); if (next <= this._minutes(last.start)) { this._toast("Für heute ist keine weitere Zeitstufe möglich", true); return; } stages.push({start: `${String(Math.floor(next/60)).padStart(2,"0")}:${String(next%60).padStart(2,"0")}`, profile: "normal"}); } else { stages.splice(Number(button.dataset.index), 1); } draft.dirty = true; stages.sort((a,b)=>this._minutes(a.start)-this._minutes(b.start)); this._render(); return; }
     if (action === "save-schedule") { const room = this.rooms.find((r)=>r.id === button.dataset.room); if (!room) return; const schedule = this._ensureDraft(room).schedule; schedule[String(this.selectedDay)].sort((a,b)=>this._minutes(a.start)-this._minutes(b.start)); try { await this._call("set_room_schedule", {room_id: room.id, schedule_json: JSON.stringify(schedule)}); this.scheduleDraft.pending = true; this._toast("Wochenplan gespeichert"); } catch (error) { this._toast(error.message || "Speichern fehlgeschlagen", true); } return; }
     if (action === "save-global") { const payload = {}; this.shadowRoot.querySelectorAll("[data-global-setting]").forEach((input)=>payload[input.dataset.globalSetting]=Number(input.value)); try { await this._call("set_global_settings", payload); this._toast("Profiltemperaturen gespeichert"); } catch(error) { this._toast(error.message || "Speichern fehlgeschlagen", true); } return; }
-    if (action === "save-room-settings") { const payload = {}; this.shadowRoot.querySelectorAll("[data-room-setting]").forEach((input)=>payload[input.dataset.roomSetting]=Number(input.value)); payload.learning_enabled = this._selected()?.roomSettings.learning_enabled !== false; try { await this._call("set_room_settings", {room_id: button.dataset.room, settings_json: JSON.stringify(payload)}); this._toast("Raumeinstellungen gespeichert"); } catch(error) { this._toast(error.message || "Speichern fehlgeschlagen", true); } return; }
+    if (action === "save-household-presence") { const entities = [...(this.shadowRoot.querySelector("[data-global-presence]")?.selectedOptions || [])].map((option) => option.value); try { await this._call("set_household_presence", {entity_ids: entities}); this._toast("Anwesenheit gespeichert"); } catch(error) { this._toast(error.message || "Speichern fehlgeschlagen", true); } return; }
+    if (action === "save-room-settings") { const payload = {}; this.shadowRoot.querySelectorAll("[data-room-setting]").forEach((input)=>payload[input.dataset.roomSetting]=Number(input.value)); this.shadowRoot.querySelectorAll("[data-room-entity-list]").forEach((select)=>payload[select.dataset.roomEntityList]=[...select.selectedOptions].map((option)=>option.value)); payload.unoccupied_profile = this.shadowRoot.querySelector("[data-room-setting-profile]")?.value || "eco"; payload.learning_enabled = this._selected()?.roomSettings.learning_enabled !== false; try { await this._call("set_room_settings", {room_id: button.dataset.room, settings_json: JSON.stringify(payload)}); this._toast("Raumeinstellungen gespeichert"); } catch(error) { this._toast(error.message || "Speichern fehlgeschlagen", true); } return; }
     if (action === "override") { const temp=Number(this.shadowRoot.querySelector("[data-override-temperature]")?.value); const ttl=Number(this.shadowRoot.querySelector("[data-override-ttl]")?.value || 120); try { await this._call("set_override", {room_id: button.dataset.room, temperature: temp, source: "manual", ttl_minutes: ttl}); this.modalRoom=null; this._render(); this._toast("Manuelle Temperatur übernommen"); } catch(error) { this._toast(error.message || "Änderung fehlgeschlagen", true); } return; }
     if (action === "clear-override") { await this._call("clear_override", {room_id: button.dataset.room}); this.modalRoom=null; this._render(); this._toast("Manuelle Änderung beendet"); }
   }

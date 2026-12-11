@@ -13,11 +13,16 @@ from .const import (
     CONF_HYSTERESIS,
     CONF_IDLE_TEMPERATURE,
     CONF_LEARNING_ENABLED,
+    CONF_HOUSEHOLD_PRESENCE,
     CONF_NIGHT_TEMPERATURE,
     CONF_NORMAL_TEMPERATURE,
     CONF_OVERRIDE_TTL,
     CONF_OVERSHOOT_LIMIT,
     CONF_PREHEAT_MAX_HOURS,
+    CONF_PRESENCE_TIMEOUT,
+    CONF_ROOM_PRESENCE_SENSORS,
+    CONF_UNOCCUPIED_PROFILE,
+    CONF_WINDOW_SENSORS,
     CONF_PROFILE,
     DEFAULTS,
     DOMAIN,
@@ -25,6 +30,7 @@ from .const import (
     PROFILE_SCHEDULE,
 )
 from .schedule import default_schedule, profile_at, validate_schedule
+from .safety import household_is_away
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -76,15 +82,32 @@ class GlobalProfiles:
         allowed = {
             CONF_CONTROL_ENABLED, "office_pilot", CONF_IDLE_TEMPERATURE, CONF_HYSTERESIS,
             CONF_OVERSHOOT_LIMIT, CONF_PREHEAT_MAX_HOURS, CONF_OVERRIDE_TTL,
-            CONF_LEARNING_ENABLED,
+            CONF_LEARNING_ENABLED, CONF_PRESENCE_TIMEOUT, CONF_UNOCCUPIED_PROFILE,
+            CONF_WINDOW_SENSORS, CONF_ROOM_PRESENCE_SENSORS,
         }
         current = dict(self.room_settings.get(room_id, {}))
         current.update({key: value for key, value in values.items() if key in allowed})
         self.room_settings[room_id] = current
+        self.loaded_from_store = True
         await self._async_save()
+
+    async def async_set_household_presence(self, entity_ids: list[str]) -> None:
+        """Store the people whose joint absence selects the away profile."""
+        self.values[CONF_HOUSEHOLD_PRESENCE] = list(entity_ids)
+        self.loaded_from_store = True
+        await self._async_save()
+
+    def household_is_away(self) -> bool:
+        """Unknown person states never count as proof that the house is empty."""
+        entity_ids = self.values.get(CONF_HOUSEHOLD_PRESENCE, [])
+        if not entity_ids:
+            return False
+        states = [self.hass.states.get(entity_id) for entity_id in entity_ids]
+        return household_is_away([state.state if state is not None else None for state in states])
 
     async def async_set_schedule(self, room_id: str, schedule: object) -> None:
         self.schedules[room_id] = validate_schedule(schedule)
+        self.loaded_from_store = True
         await self._async_save()
 
     async def _async_save(self) -> None:
@@ -97,6 +120,7 @@ class GlobalProfiles:
     async def async_set_profile(self, profile: str) -> None:
         if profile in PROFILE_MODES:
             self.values[CONF_PROFILE] = profile
+            self.loaded_from_store = True
             await self._async_save()
 
     @property

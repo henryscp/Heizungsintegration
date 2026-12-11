@@ -21,6 +21,11 @@ CONF_OVERRIDE_TTL = "override_ttl_minutes"
 CONF_OVERSHOOT_LIMIT = "overshoot_limit"
 CONF_LEARNING_ENABLED = "learning_enabled"
 CONF_OFFICE_PILOT = "office_pilot"
+CONF_WINDOW_SENSORS = "window_sensors"
+CONF_ROOM_PRESENCE_SENSORS = "room_presence_sensors"
+CONF_PRESENCE_TIMEOUT = "presence_timeout_minutes"
+CONF_UNOCCUPIED_PROFILE = "unoccupied_profile"
+CONF_HOUSEHOLD_PRESENCE = "household_presence_entities"
 DEFAULTS = {
     CONF_CONTROL_ENABLED: False,
     CONF_OFFICE_PILOT: False,
@@ -33,6 +38,11 @@ DEFAULTS = {
     CONF_HYSTERESIS: 0.3,
     CONF_PREHEAT_MAX_HOURS: 2,
     CONF_OVERRIDE_TTL: 120,
+    CONF_PRESENCE_TIMEOUT: 10,
+    CONF_UNOCCUPIED_PROFILE: "eco",
+    CONF_WINDOW_SENSORS: [],
+    CONF_ROOM_PRESENCE_SENSORS: [],
+    CONF_HOUSEHOLD_PRESENCE: [],
     CONF_OVERSHOOT_LIMIT: 1.0,
     CONF_LEARNING_ENABLED: True,
 }

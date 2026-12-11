@@ -4,7 +4,7 @@ from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, Sen
 from homeassistant.const import UnitOfTemperature
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN
+from .const import CONF_HOUSEHOLD_PRESENCE, DOMAIN
 from .schedule import default_schedule
 
 
@@ -75,5 +75,11 @@ class RoomDiagnostic(CoordinatorEntity, SensorEntity):
             "predicted_overshoot_c": data.get("predicted_overshoot", 0),
             "override_source": override.source if override else None,
             "override_expires_at": override.expires_at.isoformat() if override else None,
+            "window_blocked": data.get("window_blocked", False),
+            "window_sensors": self.coordinator.options.get("window_sensors", []),
+            "household_away": data.get("household_away", False),
+            "household_presence_entities": profiles.values.get(CONF_HOUSEHOLD_PRESENCE, []),
+            "room_unoccupied": data.get("room_unoccupied", False),
+            "room_presence_sensors": self.coordinator.options.get("room_presence_sensors", []),
         }
 

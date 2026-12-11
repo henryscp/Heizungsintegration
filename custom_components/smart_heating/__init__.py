@@ -17,12 +17,17 @@ from .const import (
     CONF_ECO_TEMPERATURE,
     CONF_HYSTERESIS,
     CONF_IDLE_TEMPERATURE,
+    CONF_HOUSEHOLD_PRESENCE,
     CONF_LEARNING_ENABLED,
     CONF_NIGHT_TEMPERATURE,
     CONF_NORMAL_TEMPERATURE,
     CONF_OVERRIDE_TTL,
     CONF_OVERSHOOT_LIMIT,
     CONF_PREHEAT_MAX_HOURS,
+    CONF_PRESENCE_TIMEOUT,
+    CONF_ROOM_PRESENCE_SENSORS,
+    CONF_UNOCCUPIED_PROFILE,
+    CONF_WINDOW_SENSORS,
     DOMAIN,
     PLATFORMS,
     PROFILE_MODES,
@@ -68,6 +73,7 @@ def _validate_numbers(values: dict) -> dict:
         "away_temperature": (5, 30), "idle_temperature": (5, 25),
         "hysteresis": (0.1, 2), "overshoot_limit": (0, 2),
         "preheat_max_hours": (0, 4), "override_ttl_minutes": (5, 1440),
+        CONF_PRESENCE_TIMEOUT: (1, 240),
     }
     result = {}
     for key, raw in values.items():
@@ -89,6 +95,15 @@ def _validate_numbers(values: dict) -> dict:
     return result
 
 
+def _validate_entity_ids(raw: object, domain: str, label: str) -> list[str]:
+    """Accept only explicit entity selections from the requested HA domain."""
+    if not isinstance(raw, list) or len(raw) > 20:
+        raise HomeAssistantError(f"{label} must be a list of at most 20 entity IDs")
+    if any(not isinstance(entity_id, str) or not entity_id.startswith(f"{domain}.") for entity_id in raw):
+        raise HomeAssistantError(f"{label} must contain only {domain} entities")
+    return list(dict.fromkeys(raw))
+
+
 async def _async_register_services(hass: HomeAssistant) -> None:
     """Register panel and temporary override actions once per HA runtime."""
     domain_data = hass.data[DOMAIN]
@@ -101,6 +116,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
     async def refresh_rooms():
         for room_id, coordinator in tuple(hass.data[DOMAIN].items()):
             if hasattr(coordinator, "async_request_refresh"):
+                coordinator.update_state_listeners()
                 await coordinator.async_request_refresh()
 
     async def set_profile(call: ServiceCall) -> None:
@@ -113,6 +129,11 @@ async def _async_register_services(hass: HomeAssistant) -> None:
     async def set_global_settings(call: ServiceCall) -> None:
         values = _validate_numbers(call.data)
         await manager().async_update(values)
+        await refresh_rooms()
+
+    async def set_household_presence(call: ServiceCall) -> None:
+        entities = _validate_entity_ids(call.data["entity_ids"], "person", CONF_HOUSEHOLD_PRESENCE)
+        await manager().async_set_household_presence(entities)
         await refresh_rooms()
 
     async def set_room_settings(call: ServiceCall) -> None:
@@ -132,6 +153,14 @@ async def _async_register_services(hass: HomeAssistant) -> None:
                 if not isinstance(raw[key], bool):
                     raise HomeAssistantError(f"{key} must be true or false")
                 room_values[key] = raw[key]
+        for key in (CONF_WINDOW_SENSORS, CONF_ROOM_PRESENCE_SENSORS):
+            if key in raw:
+                room_values[key] = _validate_entity_ids(raw[key], "binary_sensor", key)
+        if CONF_UNOCCUPIED_PROFILE in raw:
+            profile = raw[CONF_UNOCCUPIED_PROFILE]
+            if profile not in ("normal", "night", "comfort", "eco", "away"):
+                raise HomeAssistantError("Unknown profile for an unoccupied room")
+            room_values[CONF_UNOCCUPIED_PROFILE] = profile
         await manager().async_update_room(room_id, room_values)
         await refresh_rooms()
 
@@ -163,6 +192,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
 
     hass.services.async_register(DOMAIN, "set_profile", set_profile, schema=vol.Schema({vol.Required("profile"): str}))
     hass.services.async_register(DOMAIN, "set_global_settings", set_global_settings, schema=vol.Schema({vol.Extra: vol.Any(float, int, str, bool)}))
+    hass.services.async_register(DOMAIN, "set_household_presence", set_household_presence, schema=vol.Schema({vol.Required("entity_ids"): [str]}))
     hass.services.async_register(DOMAIN, "set_room_settings", set_room_settings, schema=vol.Schema({vol.Required("room_id"): str, vol.Required("settings_json"): str}))
     hass.services.async_register(DOMAIN, "set_room_schedule", set_room_schedule, schema=vol.Schema({vol.Required("room_id"): str, vol.Required("schedule_json"): str}))
     hass.services.async_register(DOMAIN, "set_override", set_override)
@@ -211,6 +241,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEnt
         if legacy_room_settings:
             await profiles.async_update_room(entry.entry_id, legacy_room_settings)
     coordinator = RoomCoordinator(hass, entry, profiles)
+    coordinator.update_state_listeners()
     await coordinator.async_config_entry_first_refresh()
     domain_data[entry.entry_id] = coordinator
     await _async_register_panel(hass)
@@ -223,6 +254,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: config_entries.ConfigEn
     """Unload a room without affecting any existing heating configuration."""
     if not await hass.config_entries.async_unload_platforms(entry, PLATFORMS):
         return False
+    coordinator = hass.data[DOMAIN].get(entry.entry_id)
+    if coordinator is not None:
+        coordinator.remove_state_listeners()
     hass.data[DOMAIN].pop(entry.entry_id, None)
     if not any(hasattr(value, "async_request_refresh") for value in hass.data[DOMAIN].values()):
         frontend.async_remove_panel(hass, "smart-heating", warn_if_unknown=False)

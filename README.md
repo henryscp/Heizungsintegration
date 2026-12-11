@@ -6,7 +6,7 @@ Eine eigenständige Home-Assistant-Custom-Integration mit einer grafischen Heizu
 
 Unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** wählst du Raumname, externen Raumtemperaturfühler und Climate-Thermostat aus. Diese Geräteauswahl bleibt bewusst im Einrichtungsdialog, weil sie installationabhängig ist. Danach erscheint **Heizung** in der Home-Assistant-Seitenleiste.
 
-Die Heizungsseite bietet eine Raumübersicht mit Ist-/Zieltemperatur und Heizbedarf, einen Raumdetaildialog für befristete manuelle Änderungen, fünf gemeinsame Temperaturprofile (Normal, Nacht, Komfort, Eco und Abwesend), einen Zeitplan-/Hausmodus sowie einen Wochenplan pro Raum mit Tagesauswahl, Profilstufen und grafischer Zeitachse. Weitere Regelungswerte wie Hysterese, Leerlaufziel, Vorheizgrenze, Nachwärmeausgleich und adaptive Lernfunktion sind im Raumdetail der Profileinstellungen erreichbar.
+Die Heizungsseite bietet eine Raumübersicht mit Ist-/Zieltemperatur, Heizbedarf und Sicherheitsstatus, einen Raumdetaildialog für befristete manuelle Änderungen, fünf gemeinsame Temperaturprofile (Normal, Nacht, Komfort, Eco und Abwesend), einen Zeitplan-/Hausmodus sowie einen Wochenplan pro Raum mit Tagesauswahl, Profilstufen und grafischer Zeitachse. Profiltemperaturen, Regelungswerte, Fensterkontakte, Raumanwesenheit und die Personen für die automatische Abwesenheit lassen sich dort ohne Helfer bearbeiten.
 
 ## Sicherheit und Regelung
 
@@ -15,7 +15,9 @@ Die Heizungsseite bietet eine Raumübersicht mit Ist-/Zieltemperatur und Heizbed
 - Die Regelung nutzt den ausgewählten externen Raumfühler, Hysterese, gelernte Aufwärmrate und Nachwärme. Vorheizen erfolgt nur innerhalb der konfigurierten Grenze.
 - Bei nicht verfügbaren Messwerten wird kein normaler Heizbedarf abgeleitet. Ist aktive Steuerung eingeschaltet, sendet der Regler den konfigurierten sicheren Leerlauf-Sollwert an das ausgewählte Climate-Gerät.
 - Manuelle Raumänderungen laufen nach der eingestellten Dauer ab. Quellen haben eine Priorität; Sicherheitsentscheidungen können dadurch nicht von einer niedrigeren Quelle verdrängt werden.
-- Diagnoseentitäten dokumentieren Raumtemperatur, Ziel, Heizbedarf, Entscheidung und Lernstatus.
+- Ein ausgewählter Fensterkontakt sperrt die Heizung bei „offen“, „unknown“, „unavailable“ oder fehlender Entity. Ein Raum-Präsenzsensor senkt das Profil erst nach der konfigurierten Inaktivitätszeit; bei unbekanntem Zustand bleibt das normale Profil erhalten.
+- Das globale Abwesenheitsprofil greift nur, wenn mindestens eine Person ausgewählt ist und alle ausgewählten Personen explizit `not_home` melden. Unbekannte Zustände gelten nicht als Abwesenheit.
+- Diagnoseentitäten dokumentieren Raumtemperatur, Ziel, Heizbedarf, Entscheidung, Lernstatus und Präsenz-/Fenstersperren.
 
 ## Installation zur Entwicklung
 
