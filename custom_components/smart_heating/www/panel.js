@@ -1,6 +1,9 @@
+Warning: truncated output (original token count: 12848)
+Total output lines: 397
+
 /* Smart Heating sidebar panel. No external card or helper entities required. */
 const PROFILES = ["normal", "night", "comfort", "eco", "away"];
-const INTEGRATION_VERSION = "0.4.0";
+const INTEGRATION_VERSION = "0.4.1";
 const PROFILE_LABELS = {schedule: "Zeitplan", normal: "Normal", night: "Nacht", comfort: "Komfort", eco: "Eco", away: "Abwesend"};
 const PROFILE_COLORS = {normal: "#d79b24", night: "#5c67a9", comfort: "#bb4269", eco: "#4e9677", away: "#64859a"};
 const DAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
@@ -222,106 +225,7 @@ class SmartHeatingPanel extends HTMLElement {
     const windowPicker = this._entityPicker(`window:${room.id}`, this.binarySensorEntities || [], roomSettings.window_sensors || [], "Fensterkontakt suchen …");
     const roomPresencePicker = this._entityPicker(`presence:${room.id}`, this.binarySensorEntities || [], roomSettings.room_presence_sensors || [], "Präsenzsensor suchen …");
     return `<section class="page-intro"><div><div class="eyebrow">DEINE HEIZUNG, DEINE REGELN</div><h2>Profile & Temperaturen</h2><p>Die Werte werden von allen Räumen gemeinsam verwendet. Es ist kein Temperatur-Helfer nötig.</p></div><label class="room-picker">Hausmodus<select data-action="mode-select">${["schedule", ...PROFILES].map((p) => `<option value="${p}" ${mode === p ? "selected" : ""}>${PROFILE_LABELS[p]}</option>`).join("")}</select></label></section>
-      <section class="settings-panel"><div class="panel-heading"><div><h3>Profiltemperaturen</h3><p>Bearbeite die fünf Zielwerte für alle Räume.</p></div><button class="save-button" data-action="save-global">Temperaturen speichern</button></div><div class="settings-grid">${globalInputs}</div></section>
-      <section class="settings-panel"><div class="panel-heading"><div><h3>Hausweite Anwesenheit</h3><p>Das Profil Abwesend greift nur, wenn alle ausgewählten Personen eindeutig nicht zu Hause sind. Unbekannte Zustände ändern das Profil nicht.</p></div><button class="save-button" data-action="save-household-presence">Personen speichern</button></div><label class="selector-label">Personen für die Anwesenheitserkennung</label>${presencePicker}<div class="hint">Keine Auswahl bedeutet: Das Abwesenheitsprofil wird nicht automatisch aktiviert.</div></section>
-      <section class="settings-panel"><div class="panel-heading"><div><h3>Raumeinstellungen</h3><p>Diese Regelungsdetails gelten nur für den ausgewählten Raum.</p></div><label class="room-picker compact">Raum<select data-action="select-room">${this.rooms.map((item) => `<option value="${this._esc(item.id)}" ${item.id === room.id ? "selected" : ""}>${this._esc(item.name)}</option>`).join("")}</select></label></div>
-      <div class="room-settings-grid selectors"><div class="entity-setting"><span>Fensterkontakte · offen oder nicht verfügbar sperrt die Heizung</span>${windowPicker}</div><div class="entity-setting"><span>Präsenzsensoren im Raum</span>${roomPresencePicker}</div><label><span>Profil bei länger unbelegtem Raum</span><select data-room-setting-profile>${PROFILES.map((profile) => `<option value="${profile}" ${(roomSettings.unoccupied_profile || "eco") === profile ? "selected" : ""}>${PROFILE_LABELS[profile]}</option>`).join("")}</select></label></div>
-      <div class="room-control-row"><div><b>Thermostat aktiv steuern</b><small>Aus bedeutet Beobachtungsmodus: Sollwerte werden angezeigt, aber nicht gesendet.</small></div><button class="switch ${room.controlEnabled ? "on" : ""}" data-action="toggle" data-room="${this._esc(room.id)}"><i></i></button></div>
-      <div class="room-control-row"><div><b>Als isolierten Büro-Pilot verwenden</b><small>Markiert diesen Raum als aktuellen Pilot.</small></div><button class="switch ${room.officePilot ? "on" : ""}" data-action="pilot" data-room="${this._esc(room.id)}"><i></i></button></div>
-      <div class="room-settings-grid">${roomFields.map(([key,label,min,max,step]) => `<label><span>${label}</span><div><input type="number" min="${min}" max="${max}" step="${step}" value="${this._esc(this.roomSettingsDrafts[room.id]?.[key] ?? roomSettings[key] ?? ({idle_temperature:16,hysteresis:.3,overshoot_limit:1,preheat_max_hours:2,override_ttl_minutes:120,presence_timeout_minutes:10}[key]))}" data-room-setting="${key}" data-focus-key="room-${key}"><em>${key === "override_ttl_minutes" || key === "presence_timeout_minutes" ? "min" : key === "preheat_max_hours" ? "h" : "°C"}</em></div></label>`).join("")}</div>
-      <div class="room-control-row learning"><div><b>Adaptiv lernen</b><small>Die Regelung beobachtet Aufwärmrate und Nachwärme mit der Zeit.</small></div><button class="switch ${roomSettings.learning_enabled !== false ? "on" : ""}" data-action="learning" data-room="${this._esc(room.id)}"><i></i></button></div>
-      <div class="panel-actions"><button class="save-button" data-action="save-room-settings" data-room="${this._esc(room.id)}">Raumeinstellungen speichern</button></div></section>`;
-  }
-
-  _modal(room, mode) {
-    if (!room) return "";
-    return `<div class="overlay" data-action="close-modal"><section class="modal" role="dialog" aria-modal="true"><button class="modal-close" data-action="close-modal">×</button><div class="eyebrow">RAUMDETAIL</div><h2>${this._esc(room.name)}</h2><div class="modal-readings"><div><span>Aktuelle Temperatur</span><b>${this._fmt(room.current)}</b></div><div><span>Aktuelles Ziel</span><b>${this._fmt(room.target)}</b></div></div><div class="modal-state"><span class="status ${room.demand ? "heating" : "idle"}"><i></i>${room.demand ? "Heizbedarf" : "Kein Heizbedarf"}</span><span>${PROFILE_LABELS[room.profile] || room.profile}</span></div><label class="override-label">Temperatur vorübergehend setzen<div class="override-row"><input type="number" min="5" max="30" step="0.5" value="${room.target ?? 20}" data-override-temperature data-focus-key="override-temp"><em>°C</em><select data-override-ttl><option value="30">30 Min.</option><option value="60">1 Stunde</option><option value="120" selected>2 Stunden</option><option value="240">4 Stunden</option><option value="480">8 Stunden</option></select></div></label><div class="modal-actions"><button class="save-button" data-action="override" data-room="${this._esc(room.id)}">Vorübergehend übernehmen</button>${room.overrideSource ? `<button class="text-button" data-action="clear-override" data-room="${this._esc(room.id)}">Manuelle Änderung beenden</button>` : ""}</div><div class="modal-foot">Änderungen aus diesem Fenster sind befristet und laufen automatisch ab.</div></section></div>`;
-  }
-
-  _minutes(time) { const [h,m] = time.split(":").map(Number); return h * 60 + m; }
-
-  _pointerDown(event) {
-    const handle = event.target.closest(".tick[data-drag-index]");
-    if (!handle || handle.classList.contains("locked")) return;
-    const timeline = handle.parentElement;
-    this._drag = {pointerId: event.pointerId, index: Number(handle.dataset.dragIndex), rect: timeline.getBoundingClientRect()};
-    handle.setPointerCapture(event.pointerId);
-    event.preventDefault();
-  }
-
-  _pointerMove(event) {
-    if (!this._drag || event.pointerId !== this._drag.pointerId) return;
-    const room = this._selected();
-    if (!room) return;
-    const draft = this._ensureDraft(room);
-    const stages = draft.schedule[String(this.selectedDay)];
-    const i = this._drag.index;
-    const ratio = Math.max(0, Math.min(1, (event.clientX - this._drag.rect.left) / this._drag.rect.width));
-    const previous = this._minutes(stages[i - 1].start) + 5;
-    const next = i + 1 < stages.length ? this._minutes(stages[i + 1].start) - 5 : 1435;
-    const minute = Math.max(previous, Math.min(next, Math.round(ratio * 288) * 5));
-    stages[i].start = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-    draft.dirty = true;
-    const ticks = [...this.shadowRoot.querySelectorAll(".tick")];
-    const segments = [...this.shadowRoot.querySelectorAll(".segment")];
-    ticks[i].style.left = `${minute / 1440 * 100}%`;
-    const field = this.shadowRoot.querySelector(`[data-stage-time="${i}"]`);
-    if (field) field.value = stages[i].start;
-    for (let segment = Math.max(0, i - 1); segment <= i; segment++) {
-      if (!segments[segment]) continue;
-      const start = this._minutes(stages[segment].start) / 1440 * 100;
-      const end = (i === segment && stages[i + 1] ? this._minutes(stages[i + 1].start) : this._minutes(stages[segment + 1]?.start || "24:00")) / 1440 * 100;
-      segments[segment].style.left = `${start}%`;
-      segments[segment].style.width = `${end - start}%`;
-    }
-  }
-
-  _pointerUp(event) {
-    if (!this._drag || event.pointerId !== this._drag.pointerId) return;
-    this._drag = null;
-    this._render();
-  }
-
-  _ensureDraft(room) {
-    if (!this.scheduleDraft || this.scheduleDraft.roomId !== room.id) this.scheduleDraft = {roomId: room.id, schedule: structuredClone(room.schedule), dirty: false};
-    return this.scheduleDraft;
-  }
-
-  async _click(event) {
-    const button = event.target.closest("[data-action]");
-    if (!button) return;
-    const action = button.dataset.action;
-    if (action === "remove-picker-item") {
-      const {pickerKey, entityId} = button.dataset;
-      this.entityPickerDrafts[pickerKey] = (this.entityPickerDrafts[pickerKey] || []).filter((id) => id !== entityId);
-      const checkbox = this.shadowRoot.querySelector(`[data-picker-option="${CSS.escape(pickerKey)}"][value="${CSS.escape(entityId)}"]`);
-      if (checkbox) checkbox.checked = false;
-      this._refreshPickerSummary(pickerKey);
-      return;
-    }
-    if (action === "tab") { this.tab = button.dataset.tab; this._render(); return; }
-    if (action === "day") { this.selectedDay = Number(button.dataset.day); this._render(); return; }
-    if (action === "copy-day") {
-      const sourceDay = this.shadowRoot.querySelector("[data-copy-source-day]")?.value;
-      if (sourceDay === "" || sourceDay == null) { this._toast("Wähle zuerst einen Quelltag aus", true); return; }
-      const room = this._selected();
-      if (!room) return;
-      const draft = this._ensureDraft(room);
-      draft.schedule[String(this.selectedDay)] = JSON.parse(JSON.stringify(draft.schedule[String(sourceDay)] || [{start: "00:00", profile: "comfort"}]));
-      draft.dirty = true;
-      this._render();
-      this._toast(`Plan von ${DAYS[Number(sourceDay)]} übernommen – zum Speichern „Änderungen speichern“ drücken`);
-      return;
-    }
-    if (action === "room") { this.modalRoom = button.dataset.room; this._render(); return; }
-    if (action === "close-modal") { if (event.target === button || button.classList.contains("modal-close")) { this.modalRoom = null; this._render(); } return; }
-    if (action === "profile") { await this._call("set_profile", {profile: button.dataset.profile}); this._toast("Hausprofil geändert"); return; }
-    if (action === "toggle") { await this._toggleRoom(button.dataset.room); return; }
-    if (action === "pilot" || action === "learning") { await this._updateRoomSetting(button.dataset.room, {[action === "pilot" ? "office_pilot" : "learning_enabled"]: !(action === "pilot" ? this.rooms.find(r=>r.id===button.dataset.room)?.officePilot : this.rooms.find(r=>r.id===button.dataset.room)?.roomSettings.learning_enabled !== false)}); return; }
-    if (action === "add-stage" || action === "remove-stage") { const room = this._selected(); if (!room) return; const draft = this._ensureDraft(room); const stages = draft.schedule[String(this.selectedDay)]; if (action === "add-stage") { const last = stages[stages.length - 1]; const next = Math.min(1435, Math.max(this._minutes(last.start) + 60, 360)); if (next <= this._minutes(last.start)) { this._toast("Für heute ist keine weitere Zeitstufe möglich", true); return; } stages.push({start: `${String(Math.floor(next/60)).padStart(2,"0")}:${String(next%60).padStart(2,"0")}`, profile: "normal"}); } else { stages.splice(Number(button.dataset.index), 1); } draft.dirty = true; stages.sort((a,b)=>this._minutes(a.start)-this._minutes(b.start)); this._render(); return; }
-    if (action === "save-schedule") { const room = this.rooms.find((r)=>r.id === button.dataset.room); if (!room) return; const schedule = this._ensureDraft(room).schedule; schedule[String(this.selectedDay)].sort((a,b)=>this._minutes(a.start)-this._minutes(b.start)); try { await this._call("set_room_schedule", {room_id: room.id, schedule_json: JSON.stringify(schedule)}); this.scheduleDraft.pending = true; this._toast("Wochenplan gespeichert"); } catch (error) { this._toast(error.message || "Speichern fehlgeschlagen", true); } return; }
-    if (action === "save-global") { const payload = {}; this.shadowRoot.querySelectorAll("[data-global-setting]").forEach((input)=>payload[input.dataset.globalSetting]=Number(input.value)); try { await this._call("set_global_settings", payload); this._toast("Profiltemperaturen gespeichert"); } catch(error) { this._toast(error.message || "Speichern fehlgeschlagen", true); } return; }
-    if (action === "save-household-presence") { const entities = this.entityPickerDrafts.household || this.householdPresenceEntities || []; try { await this._call("set_household_presence", {entity_ids: entities}); this._toast("Anwesenheit gespeichert"); } catch(error) { this._toast(error.message || "Speichern fehlgeschlagen", true); } return; }
+      <section class="settings-panel"><div class="panel-heading"><div><h3>Profiltemperaturen</h3><p>Bearbeite die fünf Zielwerte für alle Räume.</p></div><button class="save-button" data-action="save-global">Temperaturen speichern</button></div><div class="settings-grid">${globalInputs}</…2848 tokens truncated…ts.household || this.householdPresenceEntities || []; try { await this._call("set_household_presence", {entity_ids: entities}); this._toast("Anwesenheit gespeichert"); } catch(error) { this._toast(error.message || "Speichern fehlgeschlagen", true); } return; }
     if (action === "save-room-settings") { const payload = {}; this.shadowRoot.querySelectorAll("[data-room-setting]").forEach((input)=>payload[input.dataset.roomSetting]=Number(input.value)); payload.window_sensors = this.entityPickerDrafts[`window:${button.dataset.room}`] || this._selected()?.roomSettings.window_sensors || []; payload.room_presence_sensors = this.entityPickerDrafts[`presence:${button.dataset.room}`] || this._selected()?.roomSettings.room_presence_sensors || []; payload.unoccupied_profile = this.shadowRoot.querySelector("[data-room-setting-profile]")?.value || "eco"; payload.learning_enabled = this._selected()?.roomSettings.learning_enabled !== false; try { await this._call("set_room_settings", {room_id: button.dataset.room, settings_json: JSON.stringify(payload)}); this._toast("Raumeinstellungen gespeichert"); } catch(error) { this._toast(error.message || "Speichern fehlgeschlagen", true); } return; }
     if (action === "override") { const temp=Number(this.shadowRoot.querySelector("[data-override-temperature]")?.value); const ttl=Number(this.shadowRoot.querySelector("[data-override-ttl]")?.value || 120); try { await this._call("set_override", {room_id: button.dataset.room, temperature: temp, source: "manual", ttl_minutes: ttl}); this.modalRoom=null; this._render(); this._toast("Manuelle Temperatur übernommen"); } catch(error) { this._toast(error.message || "Änderung fehlgeschlagen", true); } return; }
     if (action === "clear-override") { await this._call("clear_override", {room_id: button.dataset.room}); this.modalRoom=null; this._render(); this._toast("Manuelle Änderung beendet"); }
