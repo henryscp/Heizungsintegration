@@ -1,14 +1,96 @@
-set_override:
-  name: Set room override
-  description: Apply a temporary target temperature to one configured room.
+set_profile:
+  name: Heizprofil wählen
+  description: Stellt den hausweiten Modus ein. Zeitplan folgt den Raum-Wochenplänen.
+  fields:
+    profile:
+      name: Profil
+      required: true
+      selector:
+        select:
+          options: [schedule, normal, night, comfort, eco, away]
+set_global_settings:
+  name: Profiltemperaturen speichern
+  description: Aktualisiert die gemeinsamen Zieltemperaturen der Profile.
+  fields:
+    normal_temperature:
+      name: Normal
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: °C
+    night_temperature:
+      name: Nacht
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: °C
+    comfort_temperature:
+      name: Komfort
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: °C
+    eco_temperature:
+      name: Eco
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: °C
+    away_temperature:
+      name: Abwesend
+      selector:
+        number:
+          min: 5
+          max: 30
+          step: 0.5
+          unit_of_measurement: °C
+set_room_settings:
+  name: Raumeinstellungen speichern
+  description: Aktualisiert Regelungsparameter eines Raums aus der Heizungsoberfläche.
   fields:
     room_id:
-      name: Room entry ID
+      name: Raum-ID
+      required: true
+      selector:
+        text:
+    settings_json:
+      name: Einstellungen
+      required: true
+      selector:
+        text:
+set_room_schedule:
+  name: Wochenplan speichern
+  description: Speichert die Zeitstufen eines Raums aus der Heizungsoberfläche.
+  fields:
+    room_id:
+      name: Raum-ID
+      required: true
+      selector:
+        text:
+    schedule_json:
+      name: Wochenplan
+      required: true
+      selector:
+        text:
+set_override:
+  name: Temperatur vorübergehend setzen
+  description: Setzt einen befristeten Zielwert in einem Raum.
+  fields:
+    room_id:
+      name: Raum-ID
       required: true
       selector:
         text:
     temperature:
-      name: Target temperature
+      name: Zieltemperatur
       required: true
       selector:
         number:
@@ -17,19 +99,12 @@ set_override:
           step: 0.5
           unit_of_measurement: °C
     source:
-      name: Override source
-      required: false
+      name: Quelle
       selector:
         select:
-          options:
-            - schedule
-            - profile
-            - presence
-            - manual
-            - safety
+          options: [schedule, profile, presence, manual, safety]
     ttl_minutes:
-      name: Expiry in minutes
-      required: false
+      name: Ablauf in Minuten
       selector:
         number:
           min: 5
@@ -37,11 +112,11 @@ set_override:
           step: 5
           unit_of_measurement: min
 clear_override:
-  name: Clear room override
-  description: Remove a configured room's active temporary target override.
+  name: Manuelle Temperatur beenden
+  description: Entfernt die aktuell gesetzte temporäre Temperatur eines Raums.
   fields:
     room_id:
-      name: Room entry ID
+      name: Raum-ID
       required: true
       selector:
         text:

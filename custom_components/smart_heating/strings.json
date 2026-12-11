@@ -3,52 +3,27 @@
     "step": {
       "user": {
         "title": "Smart Heating Control",
-        "description": "Configure a room using its external temperature sensor and climate device. Control starts disabled.",
+        "description": "Select the room sensor and thermostat. Set profiles and schedules afterward on the Heating sidebar page.",
         "data": {
           "room_name": "Room name",
           "room_sensor": "External room temperature sensor",
-          "climate_entity": "Thermostat climate entity",
-          "schedule_entity": "Optional schedule helper",
-          "office_pilot": "Use as the isolated office pilot",
-          "control_enabled": "Actively control the thermostat",
-          "comfort_temperature": "Comfort target",
-          "eco_temperature": "Eco target",
-          "away_temperature": "Away target",
-          "idle_temperature": "Thermostat target while idle or sensor unavailable",
-          "hysteresis": "Hysteresis",
-          "overshoot_limit": "Maximum learned residual heat compensation",
-          "preheat_max_hours": "Maximum schedule preheating time",
-          "override_ttl_minutes": "Manual override expiry",
-          "learning_enabled": "Learn warm-up and residual heat"
+          "climate_entity": "Thermostat",
+          "office_pilot": "Use as the isolated office pilot"
         }
       }
     },
-    "error": {"sensor_must_be_temperature_sensor": "Choose a separate temperature sensor for the room."},
-    "abort": {"already_configured": "This thermostat already has a room controller."}
+    "error": {"sensor_must_be_temperature_sensor": "Choose a separate room temperature sensor."},
+    "abort": {"already_configured": "A room controller already exists for this thermostat."}
   },
   "options": {
     "step": {
       "init": {
-        "title": "Room controller settings",
+        "title": "Room devices",
+        "description": "Only device assignment is configured here. Heating behavior and temperatures are on the Heating sidebar page.",
         "data": {
           "room_name": "Room name",
           "room_sensor": "External room temperature sensor",
-          "climate_entity": "Thermostat climate entity",
-          "schedule_entity": "Optional schedule helper",
-          "normal_target_entity": "Optional W100 normal-temperature helper",
-          "office_pilot": "Use as the isolated office pilot",
-          "control_enabled": "Actively control the thermostat",
-          "normal_temperature": "Normal target when no helper is selected",
-          "night_temperature": "Night target",
-          "comfort_temperature": "Comfort target",
-          "eco_temperature": "Eco target",
-          "away_temperature": "Away target",
-          "idle_temperature": "Thermostat target while idle or sensor unavailable",
-          "hysteresis": "Hysteresis",
-          "overshoot_limit": "Maximum learned residual heat compensation",
-          "preheat_max_hours": "Maximum schedule preheating time",
-          "override_ttl_minutes": "Manual override expiry",
-          "learning_enabled": "Learn warm-up and residual heat"
+          "climate_entity": "Thermostat"
         }
       }
     }
@@ -57,7 +32,7 @@
     "select": {
       "profile": {
         "name": "Global heating profile",
-        "state": {"normal": "Normal", "night": "Night", "comfort": "Comfort", "eco": "Eco", "away": "Away"}
+        "state": {"schedule": "Schedule", "normal": "Normal", "night": "Night", "comfort": "Comfort", "eco": "Eco", "away": "Away"}
       }
     }
   }

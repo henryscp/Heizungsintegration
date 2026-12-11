@@ -3,25 +3,12 @@
     "step": {
       "user": {
         "title": "Smarte Heizungssteuerung",
-        "description": "Richte einen Raum mit externem Temperaturfühler und Climate-Gerät ein. Die aktive Steuerung ist standardmäßig aus.",
+        "description": "Wähle Raumfühler und Thermostat aus. Temperaturen und Zeitplan stellst du anschließend in der Seitenleiste unter „Heizung“ ein.",
         "data": {
           "room_name": "Raumname",
           "room_sensor": "Externer Raumtemperaturfühler",
-          "climate_entity": "Thermostat-Climate-Entität",
-          "schedule_entity": "Optionaler Zeitplan-Helfer",
-          "office_pilot": "Als isolierten Büro-Pilot verwenden",
-          "control_enabled": "Thermostat aktiv steuern",
-          "normal_temperature": "Normal-Zielwert ohne ausgewählten Helfer",
-          "night_temperature": "Nacht-Zieltemperatur",
-          "comfort_temperature": "Komfort-Zieltemperatur",
-          "eco_temperature": "Eco-Zieltemperatur",
-          "away_temperature": "Abwesenheits-Zieltemperatur",
-          "idle_temperature": "Thermostat-Sollwert bei Leerlauf oder Sensorausfall",
-          "hysteresis": "Hysterese",
-          "overshoot_limit": "Maximale Kompensation für gelernte Nachwärme",
-          "preheat_max_hours": "Maximale Zeit für lernabhängiges Vorheizen",
-          "override_ttl_minutes": "Ablaufzeit manueller Übersteuerungen",
-          "learning_enabled": "Aufwärmrate und Nachwärme lernen"
+          "climate_entity": "Thermostat",
+          "office_pilot": "Als isolierten Büro-Pilot verwenden"
         }
       }
     },
@@ -31,26 +18,12 @@
   "options": {
     "step": {
       "init": {
-        "title": "Raumeinstellungen",
+        "title": "Raumgeräte",
+        "description": "Hier ordnest du nur die Geräte zu. Die Heizungssteuerung und alle Temperaturwerte findest du in der Seitenleiste unter „Heizung“.",
         "data": {
           "room_name": "Raumname",
           "room_sensor": "Externer Raumtemperaturfühler",
-          "climate_entity": "Thermostat-Climate-Entität",
-          "schedule_entity": "Optionaler Zeitplan-Helfer",
-          "normal_target_entity": "Optionaler W100-Helfer für die Normaltemperatur",
-          "normal_temperature": "Normal-Zielwert ohne ausgewählten Helfer",
-          "night_temperature": "Nacht-Zieltemperatur",
-          "office_pilot": "Als isolierten Büro-Pilot verwenden",
-          "control_enabled": "Thermostat aktiv steuern",
-          "comfort_temperature": "Komfort-Zieltemperatur",
-          "eco_temperature": "Eco-Zieltemperatur",
-          "away_temperature": "Abwesenheits-Zieltemperatur",
-          "idle_temperature": "Thermostat-Sollwert bei Leerlauf oder Sensorausfall",
-          "hysteresis": "Hysterese",
-          "overshoot_limit": "Maximale Kompensation für gelernte Nachwärme",
-          "preheat_max_hours": "Maximale Zeit für lernabhängiges Vorheizen",
-          "override_ttl_minutes": "Ablaufzeit manueller Übersteuerungen",
-          "learning_enabled": "Aufwärmrate und Nachwärme lernen"
+          "climate_entity": "Thermostat"
         }
       }
     }
@@ -59,7 +32,14 @@
     "select": {
       "profile": {
         "name": "Globales Heizprofil",
-        "state": {"normal": "Normal", "night": "Nacht", "comfort": "Komfort", "eco": "Eco", "away": "Abwesend"}
+        "state": {
+          "schedule": "Zeitplan",
+          "normal": "Normal",
+          "night": "Nacht",
+          "comfort": "Komfort",
+          "eco": "Eco",
+          "away": "Abwesend"
+        }
       }
     }
   }

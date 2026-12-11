@@ -3,7 +3,7 @@
 from homeassistant.components.select import SelectEntity
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .const import DOMAIN, PROFILES
+from .const import DOMAIN, PROFILE_MODES
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -13,7 +13,7 @@ async def async_setup_entry(hass, entry, async_add_entities):
 class ProfileSelect(CoordinatorEntity, SelectEntity):
     _attr_has_entity_name = True
     _attr_name = "Heizprofil"
-    _attr_options = list(PROFILES)
+    _attr_options = list(PROFILE_MODES)
 
     def __init__(self, coordinator, entry):
         super().__init__(coordinator)
@@ -23,7 +23,11 @@ class ProfileSelect(CoordinatorEntity, SelectEntity):
 
     @property
     def current_option(self):
-        return self.coordinator.profile
+        return self.coordinator.profiles.profile
+
+    @property
+    def extra_state_attributes(self):
+        return {"smart_heating_global_profile": True, "profile_temperatures": self.coordinator.profiles.values}
 
     async def async_select_option(self, option):
         await self.coordinator.profiles.async_set_profile(option)

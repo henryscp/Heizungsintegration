@@ -7,11 +7,9 @@ PLATFORMS = ["climate", "sensor", "switch", "select"]
 CONF_ROOM_NAME = "room_name"
 CONF_ROOM_SENSOR = "room_sensor"
 CONF_CLIMATE_ENTITY = "climate_entity"
-CONF_SCHEDULE = "schedule_entity"
 CONF_CONTROL_ENABLED = "control_enabled"
 CONF_PROFILE = "profile"
 CONF_NORMAL_TEMPERATURE = "normal_temperature"
-CONF_NORMAL_TARGET_ENTITY = "normal_target_entity"
 CONF_NIGHT_TEMPERATURE = "night_temperature"
 CONF_IDLE_TEMPERATURE = "idle_temperature"
 CONF_COMFORT_TEMPERATURE = "comfort_temperature"
@@ -24,6 +22,8 @@ CONF_OVERSHOOT_LIMIT = "overshoot_limit"
 CONF_LEARNING_ENABLED = "learning_enabled"
 CONF_OFFICE_PILOT = "office_pilot"
 DEFAULTS = {
+    CONF_CONTROL_ENABLED: False,
+    CONF_OFFICE_PILOT: False,
     CONF_IDLE_TEMPERATURE: 16.0,
     CONF_NORMAL_TEMPERATURE: 20.0,
     CONF_NIGHT_TEMPERATURE: 20.5,
@@ -42,6 +42,8 @@ PROFILE_NIGHT = "night"
 PROFILE_COMFORT = "comfort"
 PROFILE_ECO = "eco"
 PROFILE_AWAY = "away"
+PROFILE_SCHEDULE = "schedule"
 PROFILES = (PROFILE_NORMAL, PROFILE_NIGHT, PROFILE_COMFORT, PROFILE_ECO, PROFILE_AWAY)
+PROFILE_MODES = (PROFILE_SCHEDULE, *PROFILES)
 OVERRIDE_PRIORITIES = {"schedule": 10, "profile": 20, "presence": 30, "manual": 50, "safety": 100}
 

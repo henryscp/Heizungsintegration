@@ -1,51 +1,27 @@
-# Smarte Heizungssteuerung (Entwurf)
+# Smarte Heizungssteuerung
 
-Eine eigenständige Home-Assistant-Custom-Integration. Jede konfigurierte Raumsteuerung ist unabhängig und startet im Beobachtungsmodus; erst nach expliziter Aktivierung sendet sie Sollwerte an das ausgewählte Climate-Gerät. Für den Pilot ist das Büro vorgesehen, aber reale Entities müssen bei der Einrichtung ausgewählt werden.
+Eine eigenständige Home-Assistant-Custom-Integration mit einer grafischen Heizungsseite direkt in der linken Seitenleiste. Die Räume werden einzeln eingerichtet; Temperaturprofile, Wochenzeiten und Regelungsoptionen werden anschließend auf der Seite **Heizung** bedient. Es sind weder ein Dashboard noch ein Schedule-, Temperatur- oder Konfigurationshelfer erforderlich.
 
-## Stand
+## Bedienung
 
-Dieses Repository enthält den Integrationskern und ein Lovelace-Kartenkonzept als Startpunkt. Unterstützte Klimageräte und deren Verhalten müssen vor dem Pilotbetrieb konkret geprüft werden. Keine Änderung an der vorhandenen HA-Instanz ist Teil dieses Projekts.
+Unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** wählst du Raumname, externen Raumtemperaturfühler und Climate-Thermostat aus. Diese Geräteauswahl bleibt bewusst im Einrichtungsdialog, weil sie installationabhängig ist. Danach erscheint **Heizung** in der Home-Assistant-Seitenleiste.
 
-## Architektur
+Die Heizungsseite bietet eine Raumübersicht mit Ist-/Zieltemperatur und Heizbedarf, einen Raumdetaildialog für befristete manuelle Änderungen, fünf gemeinsame Temperaturprofile (Normal, Nacht, Komfort, Eco und Abwesend), einen Zeitplan-/Hausmodus sowie einen Wochenplan pro Raum mit Tagesauswahl, Profilstufen und grafischer Zeitachse. Weitere Regelungswerte wie Hysterese, Leerlaufziel, Vorheizgrenze, Nachwärmeausgleich und adaptive Lernfunktion sind im Raumdetail der Profileinstellungen erreichbar.
 
-- Ein Config Entry pro Raum, Auswahl von Raumfühler, Climate-Gerät, optionalem Schedule-Helper und Wirkmodus über HA-Selektoren.
-- Ein isolierter Regler pro Raum mit Hysterese, Begrenzungen, Sensor-Failsafe und lernabhängigem Vorheizen zum nächsten Schedule-Start sowie gelernter Nachwärme.
-- Globale Profile (Normal, Nacht, Komfort, Eco, Abwesend) gelten raumübergreifend. Für „Normal“ kann optional ein über den Entity-Selector gewählter `input_number` eingebunden werden, etwa ein W100-Sollwert-Helfer. Jeder Raum hat einen eigenen Schedule-Helper; manuelle Overrides haben Quelle, Priorität und Ablaufzeit.
-- Die globalen Profilwerte lassen sich in den Optionen eines Raums einstellen und werden zentral gespeichert.
-- Die Raum-Profilwähler synchronisieren die Auswahl über alle geladenen Raum-Entries.
-- Diagnoseentitäten machen Reglerentscheidung und Lernstatus nachvollziehbar.
-- Die Lovelace-Karte ist nötig für die gewünschte zentrale Übersicht und das Raumdetail als Overlay; HA-eigene Entities allein bieten diese Bedienoberfläche nicht.
+## Sicherheit und Regelung
+
+- Jeder Raum besitzt einen separaten Config Entry. Der Büro-Pilot ist gekennzeichnet; aktive Sollwertsteuerung bleibt standardmäßig ausgeschaltet.
+- Die globale Moduswahl „Zeitplan“ verwendet die im Integrationsspeicher abgelegten Wochenpläne. Ein fest gewähltes globales Profil übersteuert die Raumzeitpläne, bis wieder „Zeitplan“ aktiviert wird.
+- Die Regelung nutzt den ausgewählten externen Raumfühler, Hysterese, gelernte Aufwärmrate und Nachwärme. Vorheizen erfolgt nur innerhalb der konfigurierten Grenze.
+- Bei nicht verfügbaren Messwerten wird kein normaler Heizbedarf abgeleitet. Ist aktive Steuerung eingeschaltet, sendet der Regler den konfigurierten sicheren Leerlauf-Sollwert an das ausgewählte Climate-Gerät.
+- Manuelle Raumänderungen laufen nach der eingestellten Dauer ab. Quellen haben eine Priorität; Sicherheitsentscheidungen können dadurch nicht von einer niedrigeren Quelle verdrängt werden.
+- Diagnoseentitäten dokumentieren Raumtemperatur, Ziel, Heizbedarf, Entscheidung und Lernstatus.
 
 ## Installation zur Entwicklung
 
-Kopiere `custom_components/smart_heating` nach `config/custom_components/`. Nach Neustart erscheint die Integration in **Einstellungen → Geräte & Dienste**. Zunächst nur Beobachtungsmodus wählen. Der Produktivmodus erfordert Auswahl realer Entities und einen separaten Kompatibilitätstest.
+Kopiere `custom_components/smart_heating` nach `config/custom_components/` und starte Home Assistant neu. Füge die Integration über **Einstellungen → Geräte & Dienste** hinzu. Die Integration registriert ihre Seitenleistenoberfläche automatisch; Dashboard-Ressourcen oder eine Lovelace-Karte müssen nicht angelegt werden.
 
-## Lovelace-Karte
+## Noch vor dem Büro-Pilot zu prüfen
 
-Die mitgelieferte Karte ist für die gewünschte zentrale Übersicht mit Raumdetail-Overlay vorgesehen. Sie wird unter `config/www/smart-heating-card.js` bereitgestellt und als JavaScript-Modul in den Dashboard-Ressourcen registriert. Die Entity-IDs werden pro HA-Installation aus den erstellten Entities entnommen; Beispiel:
-
-```yaml
-type: custom:smart-heating-card
-title: Heizung
-rooms:
-  - name: Büro
-    pilot: true
-    climate: climate.<raumregelung>
-    temperature: sensor.<raumtemperatur>
-    demand: sensor.<heizbedarf>
-    decision: sensor.<reglerentscheidung>
-    profile: select.<heizprofil>
-    warmup: sensor.<aufwaermrate>
-    residual: sensor.<nachwaerme>
-    room_id: <config-entry-id>
-    clear_override: true
-```
-
-Die Platzhalter sind absichtlich keine geratenen Entity-IDs. Beim Tippen auf einen Raum öffnet sich die Detailansicht; die Zielwertänderung verwendet die Raum-Climate-Entität und läuft als befristetes manuelles Override.
-
-Im Leerlauf bekommt das ausgewählte Thermostat den einstellbaren Ruhe-Sollwert. Die Raumregelungs-Climate-Entität behält den angeforderten Raumzielwert für die Anzeige. Ob das physische Thermostat selbst im Leerlauf weiterhin den Raumzielwert anzeigt, hängt vom Gerät ab und muss vor dem Pilotbetrieb geprüft werden.
-
-## Offen vor Pilot
-
-Prüfen, wie das ausgewählte Thermostat Idle/Heat, Zieltemperatur und externe Raumtemperatur verarbeitet; Zieltemperatur im Ruhemodus festlegen; Büro-Entities auswählen; Kartenressource registrieren; erst danach Pilot freigeben. Keine Badezimmersteuerung anbinden.
+Die aktuellen Raumfühler- und Thermostat-Entities müssen bei der Einrichtung ausgewählt werden. Vor Aktivierung ist mit dem konkret gewählten Climate-Gerät zu prüfen, wie es Sollwerte im Leerlauf annimmt und ob Idle-/Heat-Verhalten passt. Bis dahin bleibt aktive Steuerung aus. Badezimmer, bestehende Automationen, Helfer, SHC und Velair gehören nicht zum Projekt und werden nicht verändert.
 

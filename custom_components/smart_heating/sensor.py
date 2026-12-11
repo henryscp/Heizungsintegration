@@ -5,6 +5,7 @@ from homeassistant.const import UnitOfTemperature
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
+from .schedule import default_schedule
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -26,6 +27,7 @@ class RoomDiagnostic(CoordinatorEntity, SensorEntity):
     def __init__(self, coordinator, entry, key, name, unit, device_class=None):
         super().__init__(coordinator)
         self.key = key
+        self.entry = entry
         self._attr_name = name
         self._attr_unique_id = f"{entry.entry_id}_{key}"
         self._attr_native_unit_of_measurement = unit
@@ -52,5 +54,26 @@ class RoomDiagnostic(CoordinatorEntity, SensorEntity):
         data = self.coordinator.data or {}
         learning = data.get("learning", self.coordinator.learning)
         override = data.get("override")
-        return {"profile": data.get("profile"), "learning_samples": learning.samples, "predicted_overshoot_c": data.get("predicted_overshoot", 0), "override_source": override.source if override else None, "override_expires_at": override.expires_at.isoformat() if override else None}
+        profiles = self.coordinator.profiles
+        return {
+            "smart_heating_room_id": self.entry.entry_id,
+            "smart_heating_metric": self.key,
+            "room_name": self.entry.title,
+            "room_sensor_entity": self.coordinator.sensor_entity,
+            "climate_entity": self.coordinator.climate_entity,
+            "office_pilot": self.coordinator.options.get("office_pilot", False),
+            "control_enabled": self.coordinator.options.get("control_enabled", False),
+            "profile": data.get("profile", self.coordinator.profile),
+            "profile_mode": profiles.profile,
+            "profile_temperatures": {
+                key: value for key, value in profiles.values.items()
+                if key.endswith("_temperature") and key != "idle_temperature"
+            },
+            "room_settings": profiles.room_settings.get(self.entry.entry_id, {}),
+            "weekly_schedule": profiles.schedules.get(self.entry.entry_id, default_schedule()),
+            "learning_samples": learning.samples,
+            "predicted_overshoot_c": data.get("predicted_overshoot", 0),
+            "override_source": override.source if override else None,
+            "override_expires_at": override.expires_at.isoformat() if override else None,
+        }
 

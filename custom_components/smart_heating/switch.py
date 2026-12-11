@@ -25,10 +25,16 @@ class ControlSwitch(CoordinatorEntity, SwitchEntity):
         return bool(self.coordinator.options[CONF_CONTROL_ENABLED])
 
     async def async_turn_on(self, **kwargs):
-        self.coordinator.hass.config_entries.async_update_entry(self.entry, options={**self.entry.options, CONF_CONTROL_ENABLED: True})
+        await self.coordinator.profiles.async_update_room(self.entry.entry_id, {CONF_CONTROL_ENABLED: True})
+        self.coordinator.async_update_listeners()
         await self.coordinator.async_request_refresh()
 
     async def async_turn_off(self, **kwargs):
-        self.coordinator.hass.config_entries.async_update_entry(self.entry, options={**self.entry.options, CONF_CONTROL_ENABLED: False})
+        await self.coordinator.profiles.async_update_room(self.entry.entry_id, {CONF_CONTROL_ENABLED: False})
+        self.coordinator.async_update_listeners()
         await self.coordinator.async_request_refresh()
+
+    @property
+    def extra_state_attributes(self):
+        return {"smart_heating_room_id": self.entry.entry_id, "smart_heating_control": True}
 

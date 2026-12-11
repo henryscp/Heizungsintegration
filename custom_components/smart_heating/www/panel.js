@@ -1,0 +1,285 @@
+/* Smart Heating sidebar panel. No external card or helper entities required. */
+const PROFILES = ["normal", "night", "comfort", "eco", "away"];
+const PROFILE_LABELS = {schedule: "Zeitplan", normal: "Normal", night: "Nacht", comfort: "Komfort", eco: "Eco", away: "Abwesend"};
+const PROFILE_COLORS = {normal: "#d79b24", night: "#5c67a9", comfort: "#bb4269", eco: "#4e9677", away: "#64859a"};
+const DAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
+const TEMPERATURE_KEYS = ["normal_temperature", "night_temperature", "comfort_temperature", "eco_temperature", "away_temperature"];
+const TEMPERATURE_LABELS = {normal_temperature: "Normal", night_temperature: "Nacht", comfort_temperature: "Komfort", eco_temperature: "Eco", away_temperature: "Abwesend"};
+
+class SmartHeatingPanel extends HTMLElement {
+  constructor() {
+    super();
+    this.attachShadow({mode: "open"});
+    this.tab = "overview";
+    this.selectedRoom = null;
+    this.selectedDay = 0;
+    this.modalRoom = null;
+    this.scheduleDraft = null;
+    this.shadowRoot.addEventListener("click", (event) => this._click(event));
+    this.shadowRoot.addEventListener("change", (event) => this._change(event));
+    this.shadowRoot.addEventListener("pointerdown", (event) => this._pointerDown(event));
+    this.shadowRoot.addEventListener("pointermove", (event) => this._pointerMove(event));
+    this.shadowRoot.addEventListener("pointerup", (event) => this._pointerUp(event));
+    this.shadowRoot.addEventListener("pointercancel", (event) => this._pointerUp(event));
+  }
+
+  set hass(hass) {
+    this._hass = hass;
+    this._readRooms();
+    this._render();
+  }
+
+  _readRooms() {
+    const groups = new Map();
+    const states = Object.values(this._hass?.states || {});
+    for (const entity of states) {
+      const a = entity.attributes || {};
+      const id = a.smart_heating_room_id;
+      if (!id) continue;
+      if (!groups.has(id)) groups.set(id, {id, metrics: {}});
+      const room = groups.get(id);
+      if (a.smart_heating_metric) {
+        room.metrics[a.smart_heating_metric] = entity;
+        room.meta = a;
+      }
+      if (a.smart_heating_control) room.controlEntity = entity.entity_id;
+    }
+    this.rooms = [...groups.values()].map((room) => {
+      const meta = room.meta || {};
+      room.name = meta.room_name || "Raum";
+      room.sensor = meta.room_sensor_entity;
+      room.climate = meta.climate_entity;
+      room.schedule = meta.weekly_schedule || this._defaultSchedule();
+      room.roomSettings = meta.room_settings || {};
+      room.profileTemps = meta.profile_temperatures || {};
+      room.controlEnabled = Boolean(meta.control_enabled);
+      room.officePilot = Boolean(meta.room_settings?.office_pilot ?? meta.office_pilot);
+      room.profile = meta.profile || "comfort";
+      room.target = this._number(room.metrics.target_temperature?.state);
+      room.current = this._number(room.metrics.current_temperature?.state);
+      room.demand = room.metrics.demand?.state === "True" || room.metrics.demand?.state === "true" || room.metrics.demand?.state === "on";
+      room.decision = room.metrics.decision?.state || "Noch keine Daten";
+      room.overrideSource = meta.override_source;
+      room.overrideExpires = meta.override_expires_at;
+      return room;
+    });
+    if (!this.selectedRoom || !this.rooms.some((r) => r.id === this.selectedRoom)) this.selectedRoom = this.rooms[0]?.id || null;
+    this.profileSelect = states.find((e) => e.attributes?.smart_heating_global_profile)?.entity_id;
+    if (this.scheduleDraft?.roomId) {
+      const savedRoom = this.rooms.find((room) => room.id === this.scheduleDraft.roomId);
+      if (savedRoom && this.scheduleDraft.pending && JSON.stringify(savedRoom.schedule) === JSON.stringify(this.scheduleDraft.schedule)) {
+        this.scheduleDraft.pending = false;
+        this.scheduleDraft.dirty = false;
+      }
+      if (savedRoom && !this.scheduleDraft.dirty) this.scheduleDraft.schedule = structuredClone(savedRoom.schedule);
+    }
+  }
+
+  _number(value) {
+    const number = Number(value);
+    return Number.isFinite(number) ? number : null;
+  }
+
+  _defaultSchedule() {
+    return Object.fromEntries(DAYS.map((_, day) => [String(day), [{start: "00:00", profile: "comfort"}]]));
+  }
+
+  _esc(value) {
+    return String(value ?? "").replace(/[&<>"']/g, (char) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"})[char]);
+  }
+
+  _fmt(value) {
+    return value == null ? "—" : `${value.toFixed(1).replace(".", ",")} °C`;
+  }
+
+  _selected() { return this.rooms.find((room) => room.id === this.selectedRoom); }
+
+  _render() {
+    const focused = this.shadowRoot.activeElement;
+    const focusKey = focused?.dataset?.focusKey;
+    const caret = focused && "selectionStart" in focused ? focused.selectionStart : null;
+    const room = this._selected();
+    const stateMode = this._hass?.states?.[this.profileSelect]?.state || "schedule";
+    this.shadowRoot.innerHTML = `<style>${this._styles()}</style>
+      <main class="page">
+        <header class="top"><div class="brand"><div class="brand-icon">♨</div><div><div class="eyebrow">SMART HEATING</div><h1>Heizung</h1></div></div><div class="top-right"><span class="live-dot"></span><span>${this.rooms.length} ${this.rooms.length === 1 ? "Raum" : "Räume"}</span></div></header>
+        <nav class="tabs"><button data-action="tab" data-tab="overview" class="${this.tab === "overview" ? "active" : ""}">Übersicht</button><button data-action="tab" data-tab="schedule" class="${this.tab === "schedule" ? "active" : ""}">Wochenplan</button><button data-action="tab" data-tab="settings" class="${this.tab === "settings" ? "active" : ""}">Profile & Temperaturen</button></nav>
+        ${this.rooms.length ? this._content(room, stateMode) : `<section class="empty"><div class="empty-icon">♨</div><h2>Noch keine Räume eingerichtet</h2><p>Lege unter <b>Einstellungen → Geräte & Dienste → Integration hinzufügen</b> zuerst das Büro als Pilot an. Hier wählst du nur Raumfühler und Thermostat aus.</p></section>`}
+        ${this.modalRoom ? this._modal(this.rooms.find((item) => item.id === this.modalRoom), stateMode) : ""}
+        <div class="toast" aria-live="polite"></div>
+      </main>`;
+    if (focusKey) {
+      const next = this.shadowRoot.querySelector(`[data-focus-key="${CSS.escape(focusKey)}"]`);
+      next?.focus();
+      if (caret !== null) next?.setSelectionRange?.(caret, caret);
+    }
+  }
+
+  _content(room, mode) {
+    if (this.tab === "schedule") return this._scheduleView(room);
+    if (this.tab === "settings") return this._settingsView(room, mode);
+    return this._overviewView(mode);
+  }
+
+  _overviewView(mode) {
+    const currentProfile = PROFILE_LABELS[mode] || "Zeitplan";
+    return `<section class="hero"><div><div class="eyebrow">HAUSWEITES PROFIL</div><h2>${currentProfile}</h2><p>${mode === "schedule" ? "Jeder Raum folgt seinem eigenen Wochenplan." : "Dieses Profil übersteuert die Wochenpläne in allen Räumen."}</p></div><div class="mode-buttons">${["schedule", ...PROFILES].map((p) => `<button data-action="profile" data-profile="${p}" class="mode-chip ${mode === p ? "chosen" : ""}"><i style="--color:${PROFILE_COLORS[p] || "#55b7af"}"></i>${PROFILE_LABELS[p]}</button>`).join("")}</div></section>
+      <section class="section-heading"><div><div class="eyebrow">DEINE RÄUME</div><h2>Raumübersicht</h2></div><button class="text-button" data-action="tab" data-tab="settings">Temperaturen einstellen ↗</button></section>
+      <div class="rooms-grid">${this.rooms.map((item) => this._roomCard(item)).join("")}</div>`;
+  }
+
+  _roomCard(room) {
+    const activeOverride = Boolean(room.overrideSource);
+    return `<article class="room-card ${room.officePilot ? "pilot" : ""}" data-action="room" data-room="${this._esc(room.id)}">
+      <div class="card-head"><div class="room-mark">${room.officePilot ? "⌂" : "◌"}</div><div class="room-title"><h3>${this._esc(room.name)}</h3><span>${room.officePilot ? "BÜRO-PILOT" : "RAUM"}</span></div><button class="switch ${room.controlEnabled ? "on" : ""}" title="Regelung ${room.controlEnabled ? "aktiv" : "inaktiv"}" data-action="toggle" data-room="${this._esc(room.id)}"><i></i></button></div>
+      <div class="temperatures"><div><span>RAUM</span><strong>${this._fmt(room.current)}</strong></div><div class="divider"></div><div><span>ZIEL</span><strong>${this._fmt(room.target)}</strong></div></div>
+      <div class="card-foot"><span class="status ${room.demand ? "heating" : "idle"}"><i></i>${room.demand ? "Heizbedarf" : "Kein Heizbedarf"}</span><span>${activeOverride ? "Manuell" : PROFILE_LABELS[room.profile] || room.profile}</span></div>
+    </article>`;
+  }
+
+  _scheduleView(room) {
+    const schedule = this.scheduleDraft?.roomId === room.id ? this.scheduleDraft.schedule : room.schedule;
+    const stages = schedule[String(this.selectedDay)] || [{start: "00:00", profile: "comfort"}];
+    const times = stages.map((s) => this._minutes(s.start));
+    return `<section class="page-intro"><div><div class="eyebrow">SHC-ÄHNLICHER ZEITPLAN</div><h2>Wochenplan</h2><p>Jede Uhrzeit startet ein Profil bis zum nächsten Eintrag. Der letzte Abschnitt läuft bis 00:00 des Folgetags.</p></div><label class="room-picker">Raum<select data-action="select-room">${this.rooms.map((item) => `<option value="${this._esc(item.id)}" ${item.id === room.id ? "selected" : ""}>${this._esc(item.name)}</option>`).join("")}</select></label></section>
+      <div class="day-tabs">${DAYS.map((day, i) => `<button data-action="day" data-day="${i}" class="${i === this.selectedDay ? "active" : ""}">${day.slice(0, 2)}</button>`).join("")}</div>
+      <section class="schedule-card"><div class="schedule-title"><div><h3>${DAYS[this.selectedDay]}</h3><span>${stages.length} ${stages.length === 1 ? "Zeitstufe" : "Zeitstufen"}</span></div><button class="save-button" data-action="save-schedule" data-room="${this._esc(room.id)}">Änderungen speichern</button></div>
+      <div class="timeline">${stages.map((stage, i) => {const left = (times[i] / 1440) * 100; const right = ((times[i + 1] ?? 1440) / 1440) * 100; return `<div class="segment" style="left:${left}%;width:${right-left}%;--color:${PROFILE_COLORS[stage.profile]}"><span>${PROFILE_LABELS[stage.profile]}</span></div>`;}).join("")}${stages.map((stage, i) => `<div class="tick ${i === 0 ? "locked" : ""}" data-drag-index="${i}" style="left:${(times[i] / 1440) * 100}%" title="${stage.start}"></div>`).join("")}</div><div class="timeline-labels"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+      <div class="stage-labels"><span></span><span>AB</span><span>BIS</span><span>PROFIL</span><span></span></div>
+      <div class="stages">${stages.map((stage, i) => `<div class="stage-row"><i class="profile-dot" style="--color:${PROFILE_COLORS[stage.profile]}"></i><input aria-label="Startzeit" type="time" step="300" value="${stage.start}" data-stage-time="${i}" data-focus-key="stage-${i}-time" ${i === 0 ? "disabled" : ""}><span class="until">→ ${this._esc(stages[i + 1]?.start || "24:00")}</span><select data-stage-profile="${i}" data-focus-key="stage-${i}-profile">${PROFILES.map((profile) => `<option value="${profile}" ${stage.profile === profile ? "selected" : ""}>${PROFILE_LABELS[profile]}</option>`).join("")}</select><button class="icon-button danger" data-action="remove-stage" data-index="${i}" aria-label="Zeitstufe löschen" ${i === 0 || stages.length === 1 ? "disabled" : ""}>×</button></div>`).join("")}</div>
+      <button class="add-button" data-action="add-stage">＋ Zeitstufe hinzufügen</button><div class="hint">Du kannst pro Tag beliebig viele Stufen festlegen. Jede Stufe beginnt zur eingestellten Uhrzeit.</div></section>
+      <section class="schedule-note"><span class="note-icon">◷</span><div><b>Der Zeitplan folgt automatisch</b><p>Ein manuell eingestelltes Profil gilt hausweit, bis du wieder „Zeitplan“ wählst. Raumänderungen übersteuern den Plan nur bis zum Ablauf der manuellen Änderung.</p></div></section>`;
+  }
+
+  _settingsView(room, mode) {
+    const temps = room?.profileTemps || {};
+    const roomSettings = room?.roomSettings || {};
+    const globalInputs = TEMPERATURE_KEYS.map((key) => `<label class="setting-card"><span class="setting-color" style="--color:${PROFILE_COLORS[key.replace("_temperature", "")]}"></span><span><b>${TEMPERATURE_LABELS[key]}</b><small>${PROFILE_LABELS[key.replace("_temperature", "")]}</small></span><input type="number" min="5" max="30" step="0.5" value="${Number(temps[key] ?? 20)}" data-global-setting="${key}" data-focus-key="global-${key}"><em>°C</em></label>`).join("");
+    const roomFields = [
+      ["idle_temperature", "Leerlauf / Sensorfehler", 5, 25, 0.5],
+      ["hysteresis", "Schalthysterese", 0.1, 2, 0.1],
+      ["overshoot_limit", "Nachwärme-Ausgleich max.", 0, 2, 0.1],
+      ["preheat_max_hours", "Vorheizen max.", 0, 4, 0.25],
+      ["override_ttl_minutes", "Manuelle Änderung läuft ab (Min.)", 5, 1440, 5],
+    ];
+    return `<section class="page-intro"><div><div class="eyebrow">DEINE HEIZUNG, DEINE REGELN</div><h2>Profile & Temperaturen</h2><p>Die Werte werden von allen Räumen gemeinsam verwendet. Es ist kein Temperatur-Helfer nötig.</p></div><label class="room-picker">Hausmodus<select data-action="mode-select">${["schedule", ...PROFILES].map((p) => `<option value="${p}" ${mode === p ? "selected" : ""}>${PROFILE_LABELS[p]}</option>`).join("")}</select></label></section>
+      <section class="settings-panel"><div class="panel-heading"><div><h3>Profiltemperaturen</h3><p>Bearbeite die fünf Zielwerte für alle Räume.</p></div><button class="save-button" data-action="save-global">Temperaturen speichern</button></div><div class="settings-grid">${globalInputs}</div></section>
+      <section class="settings-panel"><div class="panel-heading"><div><h3>Raumeinstellungen</h3><p>Diese Regelungsdetails gelten nur für den ausgewählten Raum.</p></div><label class="room-picker compact">Raum<select data-action="select-room">${this.rooms.map((item) => `<option value="${this._esc(item.id)}" ${item.id === room.id ? "selected" : ""}>${this._esc(item.name)}</option>`).join("")}</select></label></div>
+      <div class="room-control-row"><div><b>Thermostat aktiv steuern</b><small>Aus bedeutet Beobachtungsmodus: Sollwerte werden angezeigt, aber nicht gesendet.</small></div><button class="switch ${room.controlEnabled ? "on" : ""}" data-action="toggle" data-room="${this._esc(room.id)}"><i></i></button></div>
+      <div class="room-control-row"><div><b>Als isolierten Büro-Pilot verwenden</b><small>Markiert diesen Raum als aktuellen Pilot.</small></div><button class="switch ${room.officePilot ? "on" : ""}" data-action="pilot" data-room="${this._esc(room.id)}"><i></i></button></div>
+      <div class="room-settings-grid">${roomFields.map(([key,label,min,max,step]) => `<label><span>${label}</span><div><input type="number" min="${min}" max="${max}" step="${step}" value="${Number(roomSettings[key] ?? ({idle_temperature:16,hysteresis:.3,overshoot_limit:1,preheat_max_hours:2,override_ttl_minutes:120}[key]))}" data-room-setting="${key}" data-focus-key="room-${key}"><em>${key === "override_ttl_minutes" ? "min" : key === "preheat_max_hours" ? "h" : "°C"}</em></div></label>`).join("")}</div>
+      <div class="room-control-row learning"><div><b>Adaptiv lernen</b><small>Die Regelung beobachtet Aufwärmrate und Nachwärme mit der Zeit.</small></div><button class="switch ${roomSettings.learning_enabled !== false ? "on" : ""}" data-action="learning" data-room="${this._esc(room.id)}"><i></i></button></div>
+      <div class="panel-actions"><button class="save-button" data-action="save-room-settings" data-room="${this._esc(room.id)}">Raumeinstellungen speichern</button></div></section>`;
+  }
+
+  _modal(room, mode) {
+    if (!room) return "";
+    return `<div class="overlay" data-action="close-modal"><section class="modal" role="dialog" aria-modal="true"><button class="modal-close" data-action="close-modal">×</button><div class="eyebrow">RAUMDETAIL</div><h2>${this._esc(room.name)}</h2><div class="modal-readings"><div><span>Aktuelle Temperatur</span><b>${this._fmt(room.current)}</b></div><div><span>Aktuelles Ziel</span><b>${this._fmt(room.target)}</b></div></div><div class="modal-state"><span class="status ${room.demand ? "heating" : "idle"}"><i></i>${room.demand ? "Heizbedarf" : "Kein Heizbedarf"}</span><span>${PROFILE_LABELS[room.profile] || room.profile}</span></div><label class="override-label">Temperatur vorübergehend setzen<div class="override-row"><input type="number" min="5" max="30" step="0.5" value="${room.target ?? 20}" data-override-temperature data-focus-key="override-temp"><em>°C</em><select data-override-ttl><option value="30">30 Min.</option><option value="60">1 Stunde</option><option value="120" selected>2 Stunden</option><option value="240">4 Stunden</option><option value="480">8 Stunden</option></select></div></label><div class="modal-actions"><button class="save-button" data-action="override" data-room="${this._esc(room.id)}">Vorübergehend übernehmen</button>${room.overrideSource ? `<button class="text-button" data-action="clear-override" data-room="${this._esc(room.id)}">Manuelle Änderung beenden</button>` : ""}</div><div class="modal-foot">Änderungen aus diesem Fenster sind befristet und laufen automatisch ab.</div></section></div>`;
+  }
+
+  _minutes(time) { const [h,m] = time.split(":").map(Number); return h * 60 + m; }
+
+  _pointerDown(event) {
+    const handle = event.target.closest(".tick[data-drag-index]");
+    if (!handle || handle.classList.contains("locked")) return;
+    const timeline = handle.parentElement;
+    this._drag = {pointerId: event.pointerId, index: Number(handle.dataset.dragIndex), rect: timeline.getBoundingClientRect()};
+    handle.setPointerCapture(event.pointerId);
+    event.preventDefault();
+  }
+
+  _pointerMove(event) {
+    if (!this._drag || event.pointerId !== this._drag.pointerId) return;
+    const room = this._selected();
+    if (!room) return;
+    const draft = this._ensureDraft(room);
+    const stages = draft.schedule[String(this.selectedDay)];
+    const i = this._drag.index;
+    const ratio = Math.max(0, Math.min(1, (event.clientX - this._drag.rect.left) / this._drag.rect.width));
+    const previous = this._minutes(stages[i - 1].start) + 5;
+    const next = i + 1 < stages.length ? this._minutes(stages[i + 1].start) - 5 : 1435;
+    const minute = Math.max(previous, Math.min(next, Math.round(ratio * 288) * 5));
+    stages[i].start = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+    draft.dirty = true;
+    const ticks = [...this.shadowRoot.querySelectorAll(".tick")];
+    const segments = [...this.shadowRoot.querySelectorAll(".segment")];
+    ticks[i].style.left = `${minute / 1440 * 100}%`;
+    const field = this.shadowRoot.querySelector(`[data-stage-time="${i}"]`);
+    if (field) field.value = stages[i].start;
+    for (let segment = Math.max(0, i - 1); segment <= i; segment++) {
+      if (!segments[segment]) continue;
+      const start = this._minutes(stages[segment].start) / 1440 * 100;
+      const end = (i === segment && stages[i + 1] ? this._minutes(stages[i + 1].start) : this._minutes(stages[segment + 1]?.start || "24:00")) / 1440 * 100;
+      segments[segment].style.left = `${start}%`;
+      segments[segment].style.width = `${end - start}%`;
+    }
+  }
+
+  _pointerUp(event) {
+    if (!this._drag || event.pointerId !== this._drag.pointerId) return;
+    this._drag = null;
+    this._render();
+  }
+
+  _ensureDraft(room) {
+    if (!this.scheduleDraft || this.scheduleDraft.roomId !== room.id) this.scheduleDraft = {roomId: room.id, schedule: structuredClone(room.schedule), dirty: false};
+    return this.scheduleDraft;
+  }
+
+  async _click(event) {
+    const button = event.target.closest("[data-action]");
+    if (!button) return;
+    const action = button.dataset.action;
+    if (action === "tab") { this.tab = button.dataset.tab; this._render(); return; }
+    if (action === "day") { this.selectedDay = Number(button.dataset.day); this._render(); return; }
+    if (action === "room") { this.modalRoom = button.dataset.room; this._render(); return; }
+    if (action === "close-modal") { if (event.target === button || button.classList.contains("modal-close")) { this.modalRoom = null; this._render(); } return; }
+    if (action === "profile") { await this._call("set_profile", {profile: button.dataset.profile}); this._toast("Hausprofil geändert"); return; }
+    if (action === "toggle") { await this._toggleRoom(button.dataset.room); return; }
+    if (action === "pilot" || action === "learning") { await this._updateRoomSetting(button.dataset.room, {[action === "pilot" ? "office_pilot" : "learning_enabled"]: !(action === "pilot" ? this.rooms.find(r=>r.id===button.dataset.room)?.officePilot : this.rooms.find(r=>r.id===button.dataset.room)?.roomSettings.learning_enabled !== false)}); return; }
+    if (action === "add-stage" || action === "remove-stage") { const room = this._selected(); if (!room) return; const draft = this._ensureDraft(room); const stages = draft.schedule[String(this.selectedDay)]; if (action === "add-stage") { const last = stages[stages.length - 1]; const next = Math.min(1435, Math.max(this._minutes(last.start) + 60, 360)); if (next <= this._minutes(last.start)) { this._toast("Für heute ist keine weitere Zeitstufe möglich", true); return; } stages.push({start: `${String(Math.floor(next/60)).padStart(2,"0")}:${String(next%60).padStart(2,"0")}`, profile: "normal"}); } else { stages.splice(Number(button.dataset.index), 1); } draft.dirty = true; stages.sort((a,b)=>this._minutes(a.start)-this._minutes(b.start)); this._render(); return; }
+    if (action === "save-schedule") { const room = this.rooms.find((r)=>r.id === button.dataset.room); if (!room) return; const schedule = this._ensureDraft(room).schedule; schedule[String(this.selectedDay)].sort((a,b)=>this._minutes(a.start)-this._minutes(b.start)); try { await this._call("set_room_schedule", {room_id: room.id, schedule_json: JSON.stringify(schedule)}); this.scheduleDraft.pending = true; this._toast("Wochenplan gespeichert"); } catch (error) { this._toast(error.message || "Speichern fehlgeschlagen", true); } return; }
+    if (action === "save-global") { const payload = {}; this.shadowRoot.querySelectorAll("[data-global-setting]").forEach((input)=>payload[input.dataset.globalSetting]=Number(input.value)); try { await this._call("set_global_settings", payload); this._toast("Profiltemperaturen gespeichert"); } catch(error) { this._toast(error.message || "Speichern fehlgeschlagen", true); } return; }
+    if (action === "save-room-settings") { const payload = {}; this.shadowRoot.querySelectorAll("[data-room-setting]").forEach((input)=>payload[input.dataset.roomSetting]=Number(input.value)); payload.learning_enabled = this._selected()?.roomSettings.learning_enabled !== false; try { await this._call("set_room_settings", {room_id: button.dataset.room, settings_json: JSON.stringify(payload)}); this._toast("Raumeinstellungen gespeichert"); } catch(error) { this._toast(error.message || "Speichern fehlgeschlagen", true); } return; }
+    if (action === "override") { const temp=Number(this.shadowRoot.querySelector("[data-override-temperature]")?.value); const ttl=Number(this.shadowRoot.querySelector("[data-override-ttl]")?.value || 120); try { await this._call("set_override", {room_id: button.dataset.room, temperature: temp, source: "manual", ttl_minutes: ttl}); this.modalRoom=null; this._render(); this._toast("Manuelle Temperatur übernommen"); } catch(error) { this._toast(error.message || "Änderung fehlgeschlagen", true); } return; }
+    if (action === "clear-override") { await this._call("clear_override", {room_id: button.dataset.room}); this.modalRoom=null; this._render(); this._toast("Manuelle Änderung beendet"); }
+  }
+
+  async _change(event) {
+    const input = event.target;
+    if (input.matches("[data-action='select-room']")) { this.selectedRoom=input.value; this.scheduleDraft=null; this._render(); return; }
+    if (input.matches("[data-action='mode-select']")) { await this._call("set_profile", {profile: input.value}); this._toast("Hausmodus geändert"); return; }
+    if (input.matches("[data-stage-time], [data-stage-profile]")) { const draft=this._ensureDraft(this._selected()); const index=Number(input.dataset.stageTime ?? input.dataset.stageProfile); const stage=draft.schedule[String(this.selectedDay)][index]; if (input.dataset.stageTime !== undefined) stage.start=input.value; else stage.profile=input.value; draft.dirty=true; draft.schedule[String(this.selectedDay)].sort((a,b)=>this._minutes(a.start)-this._minutes(b.start)); this._render(); return; }
+  }
+
+  async _toggleRoom(roomId) {
+    const room=this.rooms.find((item)=>item.id===roomId); if (!room?.controlEntity) { this._toast("Regelungsschalter nicht gefunden", true); return; }
+    await this._hass.callService("switch", room.controlEnabled ? "turn_off" : "turn_on", {entity_id: room.controlEntity});
+  }
+
+  async _updateRoomSetting(roomId, values) {
+    const room=this.rooms.find((item)=>item.id===roomId); if (!room) return;
+    const merged={...room.roomSettings, ...values};
+    await this._call("set_room_settings", {room_id: roomId, settings_json: JSON.stringify(merged)});
+    this._toast("Einstellung übernommen");
+  }
+
+  async _call(service, data) { await this._hass.callService("smart_heating", service, data); }
+  _toast(message, error=false) { const toast=this.shadowRoot.querySelector(".toast"); if (!toast) return; toast.textContent=message; toast.classList.toggle("error", error); toast.classList.add("show"); clearTimeout(this._toastTimer); this._toastTimer=setTimeout(()=>toast.classList.remove("show"), 2800); }
+
+  _styles() { return `
+    :host{display:block;color:var(--primary-text-color);font-family:var(--paper-font-body1_-_font-family,Roboto,"Noto",sans-serif);--accent:#54b9b0;--surface:var(--card-background-color,#202322);--surface2:var(--secondary-background-color,#292c2b);--muted:var(--secondary-text-color,#9ba5a2);--line:rgba(160,177,170,.15)}
+    *{box-sizing:border-box} .page{max-width:1280px;margin:0 auto;padding:30px 34px 60px}.top{display:flex;align-items:center;justify-content:space-between;margin-bottom:26px}.brand{display:flex;align-items:center;gap:14px}.brand-icon{width:48px;height:48px;border-radius:15px;display:grid;place-items:center;background:linear-gradient(145deg,#2c6961,#183d39);color:#89e1d4;font-size:26px}.eyebrow{font-size:10px;letter-spacing:1.55px;font-weight:800;color:var(--accent)}h1,h2,h3,p{margin:0}h1{font-size:26px;letter-spacing:-.4px;margin-top:3px}.top-right{font-size:13px;color:var(--muted);display:flex;align-items:center;gap:9px}.live-dot{width:8px;height:8px;background:#60c59c;border-radius:50%;box-shadow:0 0 0 4px rgba(96,197,156,.12)}
+    .tabs{display:flex;border-bottom:1px solid var(--line);gap:8px;margin-bottom:24px}.tabs button,.day-tabs button{border:0;background:transparent;color:var(--muted);padding:11px 15px;cursor:pointer;font:inherit;font-size:13px;border-bottom:2px solid transparent}.tabs button.active{color:var(--primary-text-color);border-color:var(--accent);font-weight:700}
+    .hero{border:1px solid var(--line);border-radius:20px;padding:24px 26px;background:radial-gradient(circle at 88% 0%,rgba(72,159,147,.13),transparent 36%),var(--surface);display:flex;align-items:center;justify-content:space-between;gap:24px}.hero h2,.page-intro h2{font-size:25px;letter-spacing:-.6px;margin:7px 0}.hero p,.page-intro p,.panel-heading p{font-size:13px;color:var(--muted);line-height:1.5}.mode-buttons{max-width:610px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}.mode-chip{border:1px solid var(--line);border-radius:999px;background:var(--surface2);color:var(--primary-text-color);padding:9px 13px;font:inherit;font-size:12px;display:flex;gap:7px;align-items:center;cursor:pointer}.mode-chip.chosen{border-color:var(--accent);background:rgba(84,185,176,.12)}.mode-chip i,.profile-dot{width:8px;height:8px;border-radius:50%;background:var(--color);display:inline-block}
+    .section-heading{display:flex;align-items:end;justify-content:space-between;margin:32px 0 14px}.section-heading h2{font-size:20px;margin-top:5px}.text-button{background:transparent;border:0;color:var(--accent);font:inherit;font-size:12px;font-weight:700;cursor:pointer}.rooms-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(265px,1fr));gap:14px}.room-card{border:1px solid var(--line);border-radius:17px;padding:17px;background:var(--surface);cursor:pointer;transition:transform .15s,border-color .15s}.room-card:hover{transform:translateY(-2px);border-color:rgba(84,185,176,.55)}.room-card.pilot{border-color:rgba(84,185,176,.5);box-shadow:inset 0 0 0 1px rgba(84,185,176,.08)}.card-head{display:flex;align-items:center;gap:11px}.room-mark{width:38px;height:38px;border-radius:12px;background:var(--surface2);display:grid;place-items:center;color:var(--accent);font-size:22px}.room-title{flex:1}.room-title h3{font-size:15px}.room-title span{font-size:9px;letter-spacing:1px;color:var(--accent);font-weight:800;display:block;margin-top:4px}.switch{width:38px;height:22px;border:0;border-radius:20px;background:#525957;padding:3px;cursor:pointer}.switch i{display:block;width:16px;height:16px;border-radius:50%;background:#c9d0ce;transition:transform .18s}.switch.on{background:#318e82}.switch.on i{transform:translateX(16px);background:white}.temperatures{margin:21px 0 18px;display:flex;align-items:center;gap:23px}.temperatures div:not(.divider){display:flex;flex-direction:column;gap:7px}.temperatures span,.stage-labels,.timeline-labels,.modal-readings span{font-size:9px;color:var(--muted);letter-spacing:.8px;font-weight:700}.temperatures strong{font-size:24px;font-weight:650;letter-spacing:-.6px}.divider{height:39px;width:1px;background:var(--line)}.card-foot{padding-top:12px;border-top:1px solid var(--line);display:flex;justify-content:space-between;color:var(--muted);font-size:11px}.status{display:inline-flex;align-items:center;gap:7px}.status i{width:7px;height:7px;border-radius:50%;background:#79837f}.status.heating{color:#e6ad58}.status.heating i{background:#e6ad58;box-shadow:0 0 0 3px rgba(230,173,88,.13)}
+    .page-intro{display:flex;align-items:end;justify-content:space-between;gap:16px;margin:7px 0 19px}.page-intro h2{font-size:25px}.room-picker{display:flex;flex-direction:column;gap:6px;color:var(--muted);font-size:10px;font-weight:700;letter-spacing:.6px}.room-picker select,.stage-row select,.override-row select{border:1px solid var(--line);border-radius:10px;background:var(--surface2);color:var(--primary-text-color);padding:10px 34px 10px 12px;font:inherit;font-size:12px;min-width:170px}.room-picker.compact select{min-width:200px}.day-tabs{display:flex;gap:8px;margin-bottom:14px}.day-tabs button{border:1px solid var(--line);border-radius:10px;padding:9px 13px}.day-tabs button.active{background:rgba(84,185,176,.12);border-color:var(--accent);color:var(--primary-text-color)}
+    .schedule-card,.settings-panel,.schedule-note{border:1px solid var(--line);border-radius:18px;background:var(--surface);padding:21px;margin-bottom:14px}.schedule-title,.panel-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.schedule-title h3,.panel-heading h3{font-size:16px}.schedule-title span{display:block;color:var(--muted);font-size:11px;margin-top:5px}.save-button{border:0;border-radius:10px;background:var(--accent);color:#082421;padding:10px 15px;font:inherit;font-size:12px;font-weight:800;cursor:pointer}.timeline{height:31px;position:relative;margin:24px 0 8px;border-radius:8px;overflow:hidden;background:var(--surface2)}.segment{position:absolute;height:100%;background:var(--color);display:flex;align-items:center;justify-content:center;min-width:0}.segment span{color:white;font-size:10px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}.tick{position:absolute;top:-3px;height:37px;width:14px;margin-left:-7px;background:transparent;z-index:2;touch-action:none;cursor:ew-resize}.tick::after{content:"";position:absolute;left:5px;top:4px;width:3px;height:23px;border-radius:4px;background:#fff;box-shadow:0 0 0 1px #38413e}.tick.locked{cursor:default}.timeline-labels{display:flex;justify-content:space-between;font-size:9px;letter-spacing:0}.stage-labels{display:grid;grid-template-columns:22px 115px 92px 1fr 38px;gap:10px;padding:21px 0 6px;font-size:9px}.stages{display:flex;flex-direction:column;gap:8px}.stage-row{display:grid;grid-template-columns:22px 115px 92px minmax(140px,1fr) 38px;gap:10px;align-items:center}.stage-row input,.setting-card input,.room-settings-grid input,.override-row input{width:100%;border:1px solid var(--line);border-radius:10px;background:var(--surface2);color:var(--primary-text-color);padding:10px 11px;font:inherit;font-size:13px}.stage-row select{width:100%}.until{color:var(--muted);font-size:11px}.icon-button{height:36px;width:38px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--muted);font-size:18px;cursor:pointer}.icon-button:disabled{opacity:.3}.danger:hover{color:#e57373;border-color:#a44}.add-button{width:100%;margin-top:11px;padding:11px;border:1px dashed rgba(160,177,170,.27);border-radius:10px;background:transparent;color:var(--primary-text-color);text-align:left;font:inherit;font-size:12px;cursor:pointer}.hint{margin-top:13px;color:var(--muted);font-size:11px}.schedule-note{display:flex;align-items:flex-start;gap:13px;color:var(--muted);font-size:11px;line-height:1.5}.schedule-note b{color:var(--primary-text-color);font-size:12px}.schedule-note p{margin-top:4px}.note-icon{font-size:20px;color:var(--accent)}
+    .settings-panel{padding:21px 22px}.panel-heading{margin-bottom:17px}.panel-heading p{margin-top:5px}.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:9px}.setting-card{min-height:75px;border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;grid-template-columns:10px 1fr 70px 20px;align-items:center;gap:8px}.setting-color{width:8px;height:32px;border-radius:5px;background:var(--color)}.setting-card b,.setting-card small{display:block}.setting-card b{font-size:12px}.setting-card small{font-size:10px;color:var(--muted);margin-top:4px}.setting-card input{text-align:right;padding:8px 7px}.setting-card em,.room-settings-grid em,.override-row em{font-size:11px;color:var(--muted);font-style:normal}.room-control-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:13px 0;border-top:1px solid var(--line)}.room-control-row b,.room-control-row small{display:block}.room-control-row b{font-size:12px}.room-control-row small{color:var(--muted);font-size:10px;margin-top:4px;line-height:1.4}.room-settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;padding:16px 0}.room-settings-grid label>span{display:block;font-size:10px;color:var(--muted);margin-bottom:6px}.room-settings-grid label>div{display:flex;align-items:center;gap:7px}.room-settings-grid input{padding:9px}.learning{margin-top:4px}.panel-actions{display:flex;justify-content:flex-end;padding-top:14px;border-top:1px solid var(--line)}
+    .empty{min-height:340px;display:grid;align-content:center;justify-items:center;text-align:center;padding:30px;border:1px dashed var(--line);border-radius:20px;color:var(--muted)}.empty-icon{font-size:38px;color:var(--accent);margin-bottom:12px}.empty h2{color:var(--primary-text-color);font-size:19px;margin-bottom:8px}.empty p{max-width:500px;line-height:1.6;font-size:13px}.overlay{position:fixed;inset:0;background:rgba(0,0,0,.62);display:grid;place-items:center;z-index:10;padding:18px}.modal{position:relative;width:min(470px,100%);border:1px solid var(--line);border-radius:20px;background:var(--surface);padding:27px;box-shadow:0 24px 90px rgba(0,0,0,.4)}.modal-close{position:absolute;right:17px;top:14px;background:transparent;border:0;color:var(--muted);font-size:25px;cursor:pointer}.modal h2{margin:7px 0 20px;font-size:23px}.modal-readings{display:grid;grid-template-columns:1fr 1fr;gap:10px}.modal-readings>div{padding:13px;border-radius:12px;background:var(--surface2)}.modal-readings span,.modal-readings b{display:block}.modal-readings b{font-size:21px;margin-top:7px}.modal-state{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;padding:15px 0;border-bottom:1px solid var(--line)}.override-label{display:block;margin:18px 0 13px;font-size:11px;color:var(--muted);font-weight:700}.override-row{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;margin-top:7px}.override-row input{font-size:15px}.override-row select{min-width:110px}.modal-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.modal-foot{margin-top:18px;color:var(--muted);font-size:10px}.toast{position:fixed;bottom:22px;left:50%;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:#d9f4ed;color:#173b34;padding:11px 17px;border-radius:12px;font-size:12px;font-weight:700;transition:.2s;z-index:20;box-shadow:0 8px 30px #0004}.toast.show{opacity:1;transform:translate(-50%,0)}.toast.error{background:#ffe0dc;color:#642b24}
+    @media(max-width:720px){.page{padding:18px 14px 40px}.hero{align-items:flex-start;flex-direction:column;padding:19px}.mode-buttons{justify-content:flex-start}.page-intro{align-items:flex-start;flex-direction:column}.stage-labels,.stage-row{grid-template-columns:12px 86px 48px minmax(110px,1fr) 34px;gap:6px}.stage-row input,.stage-row select{font-size:11px;padding:8px 6px}.until{font-size:9px}.schedule-card{padding:14px}.schedule-title{align-items:flex-start;flex-direction:column}.temperatures{gap:15px}.room-picker{width:100%}.room-picker select{width:100%}}
+  `; }
+}
+
+customElements.define("smart-heating-panel", SmartHeatingPanel);
+

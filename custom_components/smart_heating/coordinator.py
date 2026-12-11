@@ -1,6 +1,6 @@
 """Per-room coordinator. The configured climate entity is never guessed."""
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 import logging
 
 from homeassistant.core import HomeAssistant, callback
@@ -12,11 +12,12 @@ from .algorithm import LearningState, decide, learn, should_preheat
 from .const import (
     CONF_CLIMATE_ENTITY, CONF_COMFORT_TEMPERATURE, CONF_CONTROL_ENABLED,
     CONF_HYSTERESIS, CONF_IDLE_TEMPERATURE, CONF_LEARNING_ENABLED,
-    CONF_OVERSHOOT_LIMIT, CONF_PROFILE, CONF_ROOM_SENSOR, CONF_SCHEDULE,
+    CONF_OVERSHOOT_LIMIT, CONF_PROFILE, CONF_ROOM_SENSOR,
     CONF_PREHEAT_MAX_HOURS, DEFAULTS, DOMAIN, PROFILES,
     UPDATE_INTERVAL,
 )
 from .override import Override, active_override, make_override
+from .schedule import next_transition
 
 
 class RoomCoordinator(DataUpdateCoordinator):
@@ -36,7 +37,17 @@ class RoomCoordinator(DataUpdateCoordinator):
 
     @property
     def options(self) -> dict:
-        return {**DEFAULTS, **self.entry.data, **self.entry.options}
+        profile_values = {
+            key: value for key, value in self.profiles.values.items()
+            if key.endswith("_temperature")
+        }
+        return {
+            **DEFAULTS,
+            **self.entry.data,
+            **self.entry.options,
+            **profile_values,
+            **self.profiles.room_settings.get(self.entry.entry_id, {}),
+        }
 
     @property
     def climate_entity(self) -> str:
@@ -72,11 +83,11 @@ class RoomCoordinator(DataUpdateCoordinator):
         self.async_update_listeners()
 
     def target_for_profile(self) -> float:
-        return self.profiles.target()
+        return self.profiles.target(self.entry.entry_id, dt_util.now())
 
     @property
     def profile(self) -> str:
-        return self.profiles.profile
+        return self.profiles.active_profile(self.entry.entry_id, dt_util.now())
 
     async def _async_update_data(self) -> dict:
         now = dt_util.utcnow()
@@ -113,29 +124,21 @@ class RoomCoordinator(DataUpdateCoordinator):
             demand = current < target - self.options[CONF_HYSTERESIS]
             predicted = 0.0
         else:
-            schedule = self.options.get(CONF_SCHEDULE)
-            if schedule:
-                schedule_state = self.hass.states.get(schedule)
-                if not schedule_state or schedule_state.state in ("unknown", "unavailable"):
-                    self.reason = "schedule_unavailable"
-                    demand = False
-                    predicted = 0.0
-                else:
-                    result = decide(current, target, self.options[CONF_HYSTERESIS], self.learning, self.options[CONF_OVERSHOOT_LIMIT])
-                    predicted = result.predicted_overshoot
-                    demand = result.demand and schedule_state.state == "on"
-                    self.reason = result.reason if schedule_state.state == "on" else "schedule_off"
-                    if schedule_state.state == "off":
-                        raw_next_event = schedule_state.attributes.get("next_event")
-                        next_event = raw_next_event if isinstance(raw_next_event, datetime) else dt_util.parse_datetime(raw_next_event)
-                        if next_event is not None:
-                            seconds_until = (dt_util.as_utc(next_event) - now).total_seconds()
-                            demand = should_preheat(current, target, predicted, self.learning.warmup_c_per_hour, seconds_until, self.options[CONF_PREHEAT_MAX_HOURS])
+            result = decide(current, target, self.options[CONF_HYSTERESIS], self.learning, self.options[CONF_OVERSHOOT_LIMIT])
+            predicted = result.predicted_overshoot
+            demand, self.reason = result.demand, result.reason
+            if self.profiles.profile == "schedule" and not demand:
+                schedule = self.profiles.schedules.get(self.entry.entry_id)
+                if schedule:
+                    transition = next_transition(schedule, dt_util.now())
+                    if transition:
+                        next_at, next_profile = transition
+                        next_target = float(self.profiles.values[f"{next_profile}_temperature"])
+                        if next_target > target:
+                            seconds_until = (next_at - dt_util.now()).total_seconds()
+                            demand = should_preheat(current, next_target, predicted, self.learning.warmup_c_per_hour, seconds_until, self.options[CONF_PREHEAT_MAX_HOURS])
                             if demand:
                                 self.reason = "preheating_for_schedule"
-            else:
-                result = decide(current, target, self.options[CONF_HYSTERESIS], self.learning, self.options[CONF_OVERSHOOT_LIMIT])
-                demand, predicted, self.reason = result.demand, result.predicted_overshoot, result.reason
         data = {"current_temperature": current, "target_temperature": target, "demand": demand, "reason": self.reason, "profile": profile, "override": override, "learning": self.learning, "predicted_overshoot": predicted}
         if self.options[CONF_CONTROL_ENABLED]:
             await self._async_apply_target(climate, target if demand else self.options[CONF_IDLE_TEMPERATURE])
