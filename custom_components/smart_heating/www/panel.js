@@ -3,7 +3,7 @@ Total output lines: 397
 
 /* Smart Heating sidebar panel. No external card or helper entities required. */
 const PROFILES = ["normal", "night", "comfort", "eco", "away"];
-const INTEGRATION_VERSION = "0.4.1";
+const INTEGRATION_VERSION = "0.4.2";
 const PROFILE_LABELS = {schedule: "Zeitplan", normal: "Normal", night: "Nacht", comfort: "Komfort", eco: "Eco", away: "Abwesend"};
 const PROFILE_COLORS = {normal: "#d79b24", night: "#5c67a9", comfort: "#bb4269", eco: "#4e9677", away: "#64859a"};
 const DAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];

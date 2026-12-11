@@ -25,7 +25,7 @@ Kopiere `custom_components/smart_heating` nach `config/custom_components/` und s
 
 ## Optionale Dashboard-Karte
 
-Wenn du die Übersicht und Profiltemperaturen zusätzlich im Dashboard bedienen möchtest, füge unter **Einstellungen → Dashboards → Ressourcen** die JavaScript-Modul-Ressource `/smart-heating/smart-heating-card.js` hinzu. Lege danach eine manuelle Karte mit `type: custom:smart-heating-card` an. Die Karte erkennt die Räume und das globale Heizprofil automatisch; du musst keine Entity-IDs in der Kartenkonfiguration eintragen. Im Kartenbereich **Profiltemperaturen** kannst du Normal, Nacht, Komfort, Eco und Abwesend bearbeiten und speichern. Die Seitenleistenseite **Heizung** bleibt weiterhin verfügbar.
+Wenn du die Übersicht und Profiltemperaturen zusätzlich im Dashboard bedienen möchtest, füge unter **Einstellungen → Dashboards → Ressourcen** die JavaScript-Modul-Ressource `/smart-heating/smart-heating-card.js` hinzu. Lege danach eine manuelle Karte mit `type: custom:smart-heating-card` an. Die Karte erkennt die Räume und das globale Heizprofil automatisch; du musst keine Entity-IDs in der Kartenkonfiguration eintragen. Im Raumdetail siehst du den aktiven Profilnamen, den ausgewählten Temperaturfühler und eine verständliche Reglerentscheidung. Im Kartenbereich **Profiltemperaturen** kannst du Normal, Nacht, Komfort, Eco und Abwesend bearbeiten und speichern. Die Seitenleistenseite **Heizung** bleibt weiterhin verfügbar.
 
 ## Noch vor dem Büro-Pilot zu prüfen
 
