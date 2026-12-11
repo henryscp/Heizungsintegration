@@ -17,6 +17,8 @@ class SmartHeatingPanel extends HTMLElement {
     this.scheduleDraft = null;
     this.entityPickerDrafts = {};
     this.entityPickerQueries = {};
+    this.globalSettingsDraft = null;
+    this.roomSettingsDrafts = {};
     this.shadowRoot.addEventListener("click", (event) => this._click(event));
     this.shadowRoot.addEventListener("change", (event) => this._change(event));
     this.shadowRoot.addEventListener("input", (event) => this._input(event));
@@ -69,6 +71,11 @@ class SmartHeatingPanel extends HTMLElement {
       room.roomUnoccupied = Boolean(meta.room_unoccupied);
       return room;
     });
+    if (this.globalSettingsDraft && this.rooms.length && this.rooms.every((room) => Object.entries(this.globalSettingsDraft).every(([key, value]) => Number(room.profileTemps[key]) === Number(value)))) this.globalSettingsDraft = null;
+    for (const [roomId, draft] of Object.entries(this.roomSettingsDrafts)) {
+      const savedRoom = this.rooms.find((room) => room.id === roomId);
+      if (savedRoom && Object.entries(draft).every(([key, value]) => Number(savedRoom.roomSettings[key]) === Number(value))) delete this.roomSettingsDrafts[roomId];
+    }
     this.personEntities = states.filter((entity) => entity.entity_id.startsWith("person."));
     this.binarySensorEntities = states.filter((entity) => entity.entity_id.startsWith("binary_sensor."));
     this.householdPresenceEntities = states.find((entity) => entity.attributes?.household_presence_entities)?.attributes.household_presence_entities || [];
@@ -199,7 +206,7 @@ class SmartHeatingPanel extends HTMLElement {
   _settingsView(room, mode) {
     const temps = room?.profileTemps || {};
     const roomSettings = room?.roomSettings || {};
-    const globalInputs = TEMPERATURE_KEYS.map((key) => `<label class="setting-card"><span class="setting-color" style="--color:${PROFILE_COLORS[key.replace("_temperature", "")]}"></span><span><b>${TEMPERATURE_LABELS[key]}</b><small>${PROFILE_LABELS[key.replace("_temperature", "")]}</small></span><input type="number" min="5" max="30" step="0.5" value="${Number(temps[key] ?? 20)}" data-global-setting="${key}" data-focus-key="global-${key}"><em>°C</em></label>`).join("");
+    const globalInputs = TEMPERATURE_KEYS.map((key) => `<label class="setting-card"><span class="setting-color" style="--color:${PROFILE_COLORS[key.replace("_temperature", "")]}"></span><span><b>${TEMPERATURE_LABELS[key]}</b><small>${PROFILE_LABELS[key.replace("_temperature", "")]}</small></span><input type="number" min="5" max="30" step="0.5" value="${this._esc(this.globalSettingsDraft?.[key] ?? temps[key] ?? 20)}" data-global-setting="${key}" data-focus-key="global-${key}"><em>°C</em></label>`).join("");
     const roomFields = [
       ["idle_temperature", "Leerlauf / Sensorfehler", 5, 25, 0.5],
       ["hysteresis", "Schalthysterese", 0.1, 2, 0.1],
@@ -218,7 +225,7 @@ class SmartHeatingPanel extends HTMLElement {
       <div class="room-settings-grid selectors"><div class="entity-setting"><span>Fensterkontakte · offen oder nicht verfügbar sperrt die Heizung</span>${windowPicker}</div><div class="entity-setting"><span>Präsenzsensoren im Raum</span>${roomPresencePicker}</div><label><span>Profil bei länger unbelegtem Raum</span><select data-room-setting-profile>${PROFILES.map((profile) => `<option value="${profile}" ${(roomSettings.unoccupied_profile || "eco") === profile ? "selected" : ""}>${PROFILE_LABELS[profile]}</option>`).join("")}</select></label></div>
       <div class="room-control-row"><div><b>Thermostat aktiv steuern</b><small>Aus bedeutet Beobachtungsmodus: Sollwerte werden angezeigt, aber nicht gesendet.</small></div><button class="switch ${room.controlEnabled ? "on" : ""}" data-action="toggle" data-room="${this._esc(room.id)}"><i></i></button></div>
       <div class="room-control-row"><div><b>Als isolierten Büro-Pilot verwenden</b><small>Markiert diesen Raum als aktuellen Pilot.</small></div><button class="switch ${room.officePilot ? "on" : ""}" data-action="pilot" data-room="${this._esc(room.id)}"><i></i></button></div>
-      <div class="room-settings-grid">${roomFields.map(([key,label,min,max,step]) => `<label><span>${label}</span><div><input type="number" min="${min}" max="${max}" step="${step}" value="${Number(roomSettings[key] ?? ({idle_temperature:16,hysteresis:.3,overshoot_limit:1,preheat_max_hours:2,override_ttl_minutes:120,presence_timeout_minutes:10}[key]))}" data-room-setting="${key}" data-focus-key="room-${key}"><em>${key === "override_ttl_minutes" || key === "presence_timeout_minutes" ? "min" : key === "preheat_max_hours" ? "h" : "°C"}</em></div></label>`).join("")}</div>
+      <div class="room-settings-grid">${roomFields.map(([key,label,min,max,step]) => `<label><span>${label}</span><div><input type="number" min="${min}" max="${max}" step="${step}" value="${this._esc(this.roomSettingsDrafts[room.id]?.[key] ?? roomSettings[key] ?? ({idle_temperature:16,hysteresis:.3,overshoot_limit:1,preheat_max_hours:2,override_ttl_minutes:120,presence_timeout_minutes:10}[key]))}" data-room-setting="${key}" data-focus-key="room-${key}"><em>${key === "override_ttl_minutes" || key === "presence_timeout_minutes" ? "min" : key === "preheat_max_hours" ? "h" : "°C"}</em></div></label>`).join("")}</div>
       <div class="room-control-row learning"><div><b>Adaptiv lernen</b><small>Die Regelung beobachtet Aufwärmrate und Nachwärme mit der Zeit.</small></div><button class="switch ${roomSettings.learning_enabled !== false ? "on" : ""}" data-action="learning" data-room="${this._esc(room.id)}"><i></i></button></div>
       <div class="panel-actions"><button class="save-button" data-action="save-room-settings" data-room="${this._esc(room.id)}">Raumeinstellungen speichern</button></div></section>`;
   }
@@ -315,6 +322,17 @@ class SmartHeatingPanel extends HTMLElement {
 
   _input(event) {
     const search = event.target;
+    if (search.matches("[data-global-setting]")) {
+      this.globalSettingsDraft = {};
+      this.shadowRoot.querySelectorAll("[data-global-setting]").forEach((input) => { this.globalSettingsDraft[input.dataset.globalSetting] = input.value; });
+      return;
+    }
+    if (search.matches("[data-room-setting]")) {
+      const roomId = this.selectedRoom;
+      this.roomSettingsDrafts[roomId] = {};
+      this.shadowRoot.querySelectorAll("[data-room-setting]").forEach((input) => { this.roomSettingsDrafts[roomId][input.dataset.roomSetting] = input.value; });
+      return;
+    }
     if (!search.matches("[data-picker-search]")) return;
     const key = search.dataset.pickerSearch;
     this.entityPickerQueries[key] = search.value;
