@@ -1,6 +1,6 @@
 /* Smart Heating sidebar panel. No external card or helper entities required. */
 const PROFILES = ["normal", "night", "comfort", "eco", "away"];
-const INTEGRATION_VERSION = "0.4.3";
+const INTEGRATION_VERSION = "0.4.4";
 const PROFILE_LABELS = {schedule: "Zeitplan", normal: "Normal", night: "Nacht", comfort: "Komfort", eco: "Eco", away: "Abwesend"};
 const PROFILE_COLORS = {normal: "#d79b24", night: "#5c67a9", comfort: "#bb4269", eco: "#4e9677", away: "#64859a"};
 const DAYS = ["Montag", "Dienstag", "Mittwoch", "Donnerstag", "Freitag", "Samstag", "Sonntag"];
@@ -21,6 +21,13 @@ class SmartHeatingPanel extends HTMLElement {
     this.entityPickerQueries = {};
     this.globalSettingsDraft = null;
     this.roomSettingsDrafts = {};
+    this.learningRangeHours = 24;
+    this.learningHistory = null;
+    this.learningHistoryKey = null;
+    this.learningHistoryLoading = false;
+    this.learningHistoryError = null;
+    this.learningHistoryLoadedAt = 0;
+    this._historyRequest = 0;
     this.shadowRoot.addEventListener("click", (event) => this._click(event));
     this.shadowRoot.addEventListener("change", (event) => this._change(event));
     this.shadowRoot.addEventListener("input", (event) => this._input(event));
@@ -28,6 +35,17 @@ class SmartHeatingPanel extends HTMLElement {
     this.shadowRoot.addEventListener("pointermove", (event) => this._pointerMove(event));
     this.shadowRoot.addEventListener("pointerup", (event) => this._pointerUp(event));
     this.shadowRoot.addEventListener("pointercancel", (event) => this._pointerUp(event));
+  }
+
+  connectedCallback() {
+    this._clockTimer = setInterval(() => {
+      if (this.tab === "schedule") this._render();
+    }, 60_000);
+  }
+
+  disconnectedCallback() {
+    clearInterval(this._clockTimer);
+    this._historyRequest += 1;
   }
 
   set hass(hass) {
@@ -47,6 +65,8 @@ class SmartHeatingPanel extends HTMLElement {
       const room = groups.get(id);
       if (a.smart_heating_metric) {
         room.metrics[a.smart_heating_metric] = entity;
+        room.metricEntityIds = room.metricEntityIds || {};
+        room.metricEntityIds[a.smart_heating_metric] = entity.entity_id;
         room.meta = a;
       }
       if (a.smart_heating_control) room.controlEntity = entity.entity_id;
@@ -156,7 +176,7 @@ class SmartHeatingPanel extends HTMLElement {
     this.shadowRoot.innerHTML = `<style>${this._styles()}</style>
       <main class="page">
         <header class="top"><div class="brand"><div class="brand-icon">♨</div><div><div class="eyebrow">SMART HEATING</div><h1>Heizung</h1></div></div><div class="top-right"><span class="version-badge">v${INTEGRATION_VERSION}</span><span class="live-dot"></span><span>${this.rooms.length} ${this.rooms.length === 1 ? "Raum" : "Räume"}</span></div></header>
-        <nav class="tabs"><button data-action="tab" data-tab="overview" class="${this.tab === "overview" ? "active" : ""}">Übersicht</button><button data-action="tab" data-tab="schedule" class="${this.tab === "schedule" ? "active" : ""}">Wochenplan</button><button data-action="tab" data-tab="settings" class="${this.tab === "settings" ? "active" : ""}">Profile & Temperaturen</button></nav>
+        <nav class="tabs"><button data-action="tab" data-tab="overview" class="${this.tab === "overview" ? "active" : ""}">Übersicht</button><button data-action="tab" data-tab="schedule" class="${this.tab === "schedule" ? "active" : ""}">Wochenplan</button><button data-action="tab" data-tab="learning" class="${this.tab === "learning" ? "active" : ""}">Lernen & Verlauf</button><button data-action="tab" data-tab="settings" class="${this.tab === "settings" ? "active" : ""}">Profile & Temperaturen</button></nav>
         ${this.rooms.length ? this._content(room, stateMode) : `<section class="empty"><div class="empty-icon">♨</div><h2>Noch keine Räume eingerichtet</h2><p>Lege unter <b>Einstellungen → Geräte & Dienste → Integration hinzufügen</b> zuerst das Büro als Pilot an. Hier wählst du nur Raumfühler und Thermostat aus.</p></section>`}
         ${this.modalRoom ? this._modal(this.rooms.find((item) => item.id === this.modalRoom), stateMode) : ""}
         <div class="toast" aria-live="polite"></div>
@@ -187,6 +207,7 @@ class SmartHeatingPanel extends HTMLElement {
 
   _content(room, mode) {
     if (this.tab === "schedule") return this._scheduleView(room);
+    if (this.tab === "learning") return this._learningView(room);
     if (this.tab === "settings") return this._settingsView(room, mode);
     return this._overviewView(mode);
   }
@@ -213,15 +234,124 @@ class SmartHeatingPanel extends HTMLElement {
     const stages = schedule[String(this.selectedDay)] || [{start: "00:00", profile: "comfort"}];
     const times = stages.map((s) => this._minutes(s.start));
     const sourceDays = DAYS.map((day, i) => `<option value="${i}">${day}</option>`).join("");
+    const now = new Date();
+    const nowDay = (now.getDay() + 6) % 7;
+    const nowMinutes = now.getHours() * 60 + now.getMinutes();
+    const nowMarker = nowDay === this.selectedDay ? `<div class="now-marker ${nowMinutes > 1260 ? "near-end" : ""}" style="left:${nowMinutes / 1440 * 100}%" title="Jetzt ${now.toLocaleTimeString("de-DE", {hour:"2-digit", minute:"2-digit"})}"><span>${now.toLocaleTimeString("de-DE", {hour:"2-digit", minute:"2-digit"})}</span></div>` : "";
     return `<section class="page-intro"><div><div class="eyebrow">SHC-ÄHNLICHER ZEITPLAN</div><h2>Wochenplan</h2><p>Jede Uhrzeit startet ein Profil bis zum nächsten Eintrag. Der letzte Abschnitt läuft bis 00:00 des Folgetags.</p></div><label class="room-picker">Raum<select data-action="select-room">${this.rooms.map((item) => `<option value="${this._esc(item.id)}" ${item.id === room.id ? "selected" : ""}>${this._esc(item.name)}</option>`).join("")}</select></label></section>
       <div class="day-tabs">${DAYS.map((day, i) => `<button data-action="day" data-day="${i}" class="${i === this.selectedDay ? "active" : ""}">${day.slice(0, 2)}</button>`).join("")}</div>
       <section class="schedule-card"><div class="schedule-title"><div><h3>${DAYS[this.selectedDay]}</h3><span>${stages.length} ${stages.length === 1 ? "Zeitstufe" : "Zeitstufen"}</span></div><button class="save-button" data-action="save-schedule" data-room="${this._esc(room.id)}">Änderungen speichern</button></div>
       <div class="copy-day"><div><b>Tagesplan übernehmen</b><span>Den Plan eines anderen Tages auf ${DAYS[this.selectedDay]} kopieren.</span></div><div><select aria-label="Quelltag auswählen" data-copy-source-day><option value="">Tag auswählen …</option>${DAYS.map((day, i) => i === this.selectedDay ? "" : `<option value="${i}">${day}</option>`).join("")}</select><button class="text-button" data-action="copy-day">Auf diesen Tag übernehmen</button></div></div>
-      <div class="timeline">${stages.map((stage, i) => {const left = (times[i] / 1440) * 100; const right = ((times[i + 1] ?? 1440) / 1440) * 100; return `<div class="segment" style="left:${left}%;width:${right-left}%;--color:${PROFILE_COLORS[stage.profile]}"><span>${PROFILE_LABELS[stage.profile]}</span></div>`;}).join("")}${stages.map((stage, i) => `<div class="tick ${i === 0 ? "locked" : ""}" data-drag-index="${i}" style="left:${(times[i] / 1440) * 100}%" title="${stage.start}"></div>`).join("")}</div><div class="timeline-labels"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
+      <div class="timeline">${stages.map((stage, i) => {const left = (times[i] / 1440) * 100; const right = ((times[i + 1] ?? 1440) / 1440) * 100; return `<div class="segment" style="left:${left}%;width:${right-left}%;--color:${PROFILE_COLORS[stage.profile]}"><span>${PROFILE_LABELS[stage.profile]}</span></div>`;}).join("")}${nowMarker}${stages.map((stage, i) => `<div class="tick ${i === 0 ? "locked" : ""}" data-drag-index="${i}" style="left:${(times[i] / 1440) * 100}%" title="${stage.start}"></div>`).join("")}</div><div class="timeline-labels"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></div>
       <div class="stage-labels"><span></span><span>AB</span><span>BIS</span><span>PROFIL</span><span></span></div>
       <div class="stages">${stages.map((stage, i) => `<div class="stage-row"><i class="profile-dot" style="--color:${PROFILE_COLORS[stage.profile]}"></i><input aria-label="Startzeit" type="time" step="300" value="${stage.start}" data-stage-time="${i}" data-focus-key="stage-${i}-time" ${i === 0 ? "disabled" : ""}><span class="until">→ ${this._esc(stages[i + 1]?.start || "24:00")}</span><select data-stage-profile="${i}" data-focus-key="stage-${i}-profile">${PROFILES.map((profile) => `<option value="${profile}" ${stage.profile === profile ? "selected" : ""}>${PROFILE_LABELS[profile]}</option>`).join("")}</select><button class="icon-button danger" data-action="remove-stage" data-index="${i}" aria-label="Zeitstufe löschen" ${i === 0 || stages.length === 1 ? "disabled" : ""}>×</button></div>`).join("")}</div>
       <button class="add-button" data-action="add-stage">＋ Zeitstufe hinzufügen</button><div class="hint">Du kannst pro Tag beliebig viele Stufen festlegen. Jede Stufe beginnt zur eingestellten Uhrzeit.</div></section>
       <section class="schedule-note"><span class="note-icon">◷</span><div><b>Der Zeitplan folgt automatisch</b><p>Ein manuell eingestelltes Profil gilt hausweit, bis du wieder „Zeitplan“ wählst. Raumänderungen übersteuern den Plan nur bis zum Ablauf der manuellen Änderung.</p></div></section>`;
+  }
+
+  _ensureLearningHistory(room) {
+    const key = `${room.id}:${this.learningRangeHours}`;
+    if (this.learningHistoryKey !== key) {
+      this._historyRequest += 1;
+      this.learningHistory = null;
+      this.learningHistoryLoading = false;
+      this.learningHistoryLoadedAt = 0;
+    }
+    if (this.learningHistoryLoading || (this.learningHistoryKey === key && this.learningHistory !== null && Date.now() - this.learningHistoryLoadedAt < 300_000)) return;
+    if (!this._hass?.callWS) {
+      this.learningHistoryKey = key;
+      this.learningHistory = {};
+      this.learningHistoryError = "Diese Home-Assistant-Oberfläche unterstützt keine Verlaufsabfrage.";
+      this.learningHistoryLoadedAt = Date.now();
+      return;
+    }
+    const ids = ["current_temperature", "target_temperature", "demand", "warmup_rate", "residual_heat"].map((metric) => room.metricEntityIds?.[metric]).filter(Boolean);
+    this.learningHistoryKey = key;
+    this.learningHistoryError = null;
+    if (!ids.length) {
+      this.learningHistory = {};
+      this.learningHistoryError = "Für diesen Raum wurden keine Diagnose-Entitäten gefunden.";
+      this.learningHistoryLoadedAt = Date.now();
+      return;
+    }
+    this.learningHistoryLoading = true;
+    this.learningHistoryError = null;
+    const request = ++this._historyRequest;
+    const end = new Date();
+    const start = new Date(end.getTime() - this.learningRangeHours * 3600_000);
+    this._hass.callWS({type:"history/history_during_period", start_time:start.toISOString(), end_time:end.toISOString(), entity_ids:ids, minimal_response:true, no_attributes:true, significant_changes_only:false, include_start_time_state:true}).then((result) => {
+      if (request !== this._historyRequest) return;
+      this.learningHistory = result || {};
+      this.learningHistoryLoading = false;
+      this.learningHistoryLoadedAt = Date.now();
+      this._render();
+    }).catch((error) => {
+      if (request !== this._historyRequest) return;
+      this.learningHistoryError = error?.message || "Verlauf konnte nicht geladen werden.";
+      this.learningHistory = {};
+      this.learningHistoryLoading = false;
+      this.learningHistoryLoadedAt = Date.now();
+      this._render();
+    });
+  }
+
+  _learningView(room) {
+    const key = `${room.id}:${this.learningRangeHours}`;
+    if (this.learningHistoryKey !== key) { this.learningHistoryKey = null; this.learningHistory = null; }
+    const series = (metric) => {
+      const id = room.metricEntityIds?.[metric];
+      const entries = id ? (this.learningHistory?.[id] || []) : [];
+      return entries.map((entry) => ({t:Number(entry.lu ?? entry.lc) * 1000, v:metric === "demand" ? String(entry.s) : this._number(entry.s)})).filter((point) => Number.isFinite(point.t) && point.v !== null).sort((a,b)=>a.t-b.t);
+    };
+    const temp = series("current_temperature");
+    const target = series("target_temperature");
+    const warmupSeries = series("warmup_rate");
+    const residualSeries = series("residual_heat");
+    const demand = series("demand");
+    const historyReady = !this.learningHistoryLoading && this.learningHistory !== null && this.learningHistoryKey === key;
+    const svg = historyReady && temp.length ? this._learningChart(temp, target, demand) : "";
+    const learningChart = historyReady && (warmupSeries.length || residualSeries.length) ? this._learningMetricChart(warmupSeries, residualSeries) : "";
+    const samples = this._number(room.metrics.current_temperature?.attributes?.learning_samples) ?? 0;
+    const warmup = this._number(room.metrics.warmup_rate?.state);
+    const residual = this._number(room.metrics.residual_heat?.state);
+    const status = this.learningHistoryLoading ? "Verlauf wird geladen …" : this.learningHistoryError ? "Recorder-Verlauf konnte nicht geladen werden." : !historyReady ? "Verlauf wird geladen …" : !temp.length ? "Für diesen Zeitraum ist keine Temperaturhistorie vorhanden. Prüfe, ob die Raumtemperatur im Recorder gespeichert wird." : `${temp.length} Temperaturänderungen im Zeitraum. Sonne, Personen oder andere Wärmequellen können die Lernwerte beeinflussen.`;
+    return `<section class="page-intro"><div><div class="eyebrow">RAUMWEISE AUSWERTUNG</div><h2>Lernen & Verlauf</h2><p>Temperatur und Ziel vergleichen, Heizphasen erkennen und die Schätzung des Raums beobachten.</p></div><label class="room-picker">Raum<select data-action="select-room">${this.rooms.map((item) => `<option value="${this._esc(item.id)}" ${item.id === room.id ? "selected" : ""}>${this._esc(item.name)}</option>`).join("")}</select></label></section>
+      <section class="settings-panel"><div class="learning-head"><div><h3>${this._esc(room.name)} · Temperaturverlauf</h3><p>Aufgezeichnete Raumtemperatur und berechnetes Ziel.</p></div><label class="room-picker">Zeitraum<select data-action="learning-range"><option value="24" ${this.learningRangeHours === 24 ? "selected" : ""}>Letzte 24 Stunden</option><option value="168" ${this.learningRangeHours === 168 ? "selected" : ""}>Letzte 7 Tage</option></select></label></div>
+      <div class="learning-chart">${this.learningHistoryLoading ? `<div class="chart-empty">Verlauf wird geladen …</div>` : svg || `<div class="chart-empty">${this._esc(status)}</div>`}</div>
+      ${svg ? `<div class="chart-legend"><span><i class="legend-temp"></i>Raumtemperatur</span><span><i class="legend-target"></i>Zieltemperatur</span><span><i class="legend-demand"></i>Heizbedarf</span></div>` : ""}<div class="hint">${this._esc(status)}</div></section>
+      <section class="settings-panel"><div class="panel-heading"><div><h3>Lernwerte im Verlauf</h3><p>So haben sich die gespeicherten Schätzwerte im ausgewählten Zeitraum verändert.</p></div></div><div class="learning-chart compact-chart">${learningChart || `<div class="chart-empty">Noch keine aufgezeichneten Änderungen an den Lernwerten. Sobald die Schätzung aktualisiert und im Recorder gespeichert wird, erscheint sie hier.</div>`}</div><div class="chart-legend"><span><i class="legend-temp"></i>Aufwärmrate · °C/h</span><span><i class="legend-target"></i>Nachwärme · °C</span></div></section>
+      <section class="learning-metrics"><article><span>Gelernte Aufwärmrate</span><b>${warmup == null ? "—" : `${warmup} °C/h`}</b></article><article><span>Geschätzte Nachwärme</span><b>${residual == null ? "—" : `${residual} °C`}</b></article><article><span>Lernbeobachtungen gesamt</span><b>${samples}</b></article></section>
+      <section class="schedule-note"><span class="note-icon">ⓘ</span><div><b>So liest du die Werte</b><p>Die Kurve zeigt aufgezeichnete Messwerte, sie beweist allein noch keine präzise Lernung. Aufwärmrate und Nachwärme sind die aktuellen Schätzwerte des Reglers. Getrennte Kennzahlen zur Qualität der Lernproben sind ein sinnvoller nächster Ausbauschritt.</p></div></section>`;
+  }
+
+  _learningChart(temp, target, demand) {
+    const end = Date.now(), start = end - this.learningRangeHours * 3600_000;
+    const values = [...temp, ...target].map((point)=>point.v);
+    let min = Math.floor(Math.min(...values) - 0.5), max = Math.ceil(Math.max(...values) + 0.5);
+    if (max - min < 2) { min -= 1; max += 1; }
+    const x = (time) => 56 + Math.max(0, Math.min(1, (time - start) / (end - start))) * 724;
+    const y = (value) => 218 - (value - min) / (max - min) * 178;
+    const path = (points) => points.map((point,index)=>`${index ? "L" : "M"}${x(point.t).toFixed(1)},${y(point.v).toFixed(1)}`).join(" ");
+    const heating = demand.filter((point) => ["on", "true", "True", "1"].includes(String(point.v)));
+    const isolatedPoints = (points, className) => points.length === 1 ? `<circle cx="${x(points[0].t)}" cy="${y(points[0].v)}" r="4" class="${className}"/>` : "";
+    const grid = Array.from({length:5},(_,i)=>{const value=max-(max-min)*i/4, py=y(value);return `<line x1="56" x2="780" y1="${py}" y2="${py}" class="chart-grid"/><text x="48" y="${py+4}" text-anchor="end" class="chart-label">${value.toFixed(1)}°</text>`;}).join("");
+    const labels = Array.from({length:5},(_,i)=>{const time=start+(end-start)*i/4, px=x(time);return `<text x="${px}" y="244" text-anchor="${i===0?"start":i===4?"end":"middle"}" class="chart-label">${new Date(time).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"})}${this.learningRangeHours>24?`<tspan x="${px}" dy="12">${new Date(time).toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"})}</tspan>`:""}</text>`;}).join("");
+    const demandRects = heating.map((point)=>{const index=demand.indexOf(point), next=demand[index+1]?.t ?? end;return `<rect x="${x(point.t)}" y="${y(min)+7}" width="${Math.max(1,x(next)-x(point.t))}" height="6" rx="3" class="demand-band"/>`;}).join("");
+    return `<svg viewBox="0 0 800 265" role="img" aria-label="Raumtemperatur und Zieltemperatur im Zeitverlauf">${grid}${demandRects}${target.length?`<path d="${path(target)}" class="chart-target"/>${isolatedPoints(target,"target-point")}`:""}<path d="${path(temp)}" class="chart-temp"/>${isolatedPoints(temp,"temp-point")}${labels}</svg>`;
+  }
+
+  _learningMetricChart(warmup, residual) {
+    const end=Date.now(), start=end-this.learningRangeHours*3600_000;
+    const x=(time)=>56+Math.max(0,Math.min(1,(time-start)/(end-start)))*724;
+    const line=(points, top, color)=>{
+      if (!points.length) return "";
+      const values=points.map((point)=>point.v), min=Math.min(...values), max=Math.max(...values), span=Math.max(max-min,0.2);
+      const y=(value)=>top+66-(value-min)/span*56;
+      const d=points.map((point,index)=>`${index?"L":"M"}${x(point.t).toFixed(1)},${y(point.v).toFixed(1)}`).join(" ");
+      const dots=points.map((point)=>`<circle cx="${x(point.t)}" cy="${y(point.v)}" r="2.5" fill="${color}"/>`).join("");
+      return `<path d="${d}" fill="none" stroke="${color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>${dots}`;
+    };
+    return `<svg viewBox="0 0 800 170" role="img" aria-label="Entwicklung der gelernten Aufwärmrate und Nachwärme"><line x1="56" x2="780" y1="86" y2="86" class="chart-grid"/><text x="48" y="42" text-anchor="end" class="chart-label">Aufwärmrate</text><text x="48" y="126" text-anchor="end" class="chart-label">Nachwärme</text>${line(warmup,8,"#56c2b5")}${line(residual,92,"#e6ad58")}<text x="780" y="42" text-anchor="end" class="chart-label">${warmup.length?`${warmup[warmup.length-1].v.toFixed(2)} °C/h`:"keine Werte"}</text><text x="780" y="126" text-anchor="end" class="chart-label">${residual.length?`${residual[residual.length-1].v.toFixed(2)} °C`:"keine Werte"}</text></svg>`;
   }
 
   _settingsView(room, mode) {
@@ -348,7 +478,8 @@ class SmartHeatingPanel extends HTMLElement {
   async _change(event) {
     const input = event.target;
     if (input.matches("[data-picker-option]")) { this._refreshPickerSummary(input.dataset.pickerOption); return; }
-    if (input.matches("[data-action='select-room']")) { this.selectedRoom=input.value; this.scheduleDraft=null; this._render(); return; }
+    if (input.matches("[data-action='select-room']")) { this.selectedRoom=input.value; this.scheduleDraft=null; this.learningHistoryKey=null; this.learningHistory=null; this.learningHistoryLoading=false; this.learningHistoryLoadedAt=0; this._render(); return; }
+    if (input.matches("[data-action='learning-range']")) { this.learningRangeHours=Number(input.value)===168?168:24; this.learningHistoryKey=null; this.learningHistory=null; this.learningHistoryLoading=false; this.learningHistoryLoadedAt=0; this._render(); return; }
     if (input.matches("[data-action='mode-select']")) { await this._call("set_profile", {profile: input.value}); this._toast("Hausmodus geändert"); return; }
     if (input.matches("[data-stage-time], [data-stage-profile]")) { const draft=this._ensureDraft(this._selected()); const index=Number(input.dataset.stageTime ?? input.dataset.stageProfile); const stage=draft.schedule[String(this.selectedDay)][index]; if (input.dataset.stageTime !== undefined) stage.start=input.value; else stage.profile=input.value; draft.dirty=true; draft.schedule[String(this.selectedDay)].sort((a,b)=>this._minutes(a.start)-this._minutes(b.start)); this._render(); return; }
   }
@@ -408,9 +539,9 @@ class SmartHeatingPanel extends HTMLElement {
     .schedule-card,.settings-panel,.schedule-note{border:1px solid var(--line);border-radius:18px;background:var(--surface);padding:21px;margin-bottom:14px}.schedule-title,.panel-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.schedule-title h3,.panel-heading h3{font-size:16px}.schedule-title span{display:block;color:var(--muted);font-size:11px;margin-top:5px}.save-button{border:0;border-radius:10px;background:var(--accent);color:#082421;padding:10px 15px;font:inherit;font-size:12px;font-weight:800;cursor:pointer}.copy-day{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:13px;margin:12px 0;border:1px solid var(--line);border-radius:12px;background:var(--surface2)}.copy-day b,.copy-day span{display:block}.copy-day b{font-size:12px}.copy-day span{margin-top:4px;color:var(--muted);font-size:10px}.copy-day>div:last-child{display:flex;align-items:center;gap:10px}.copy-day select{border:1px solid var(--line);border-radius:9px;background:var(--surface);color:var(--primary-text-color);padding:9px 10px;font:inherit;font-size:12px}.timeline{height:31px;position:relative;margin:24px 0 8px;border-radius:8px;overflow:hidden;background:var(--surface2)}.segment{position:absolute;height:100%;background:var(--color);display:flex;align-items:center;justify-content:center;min-width:0}.segment span{color:white;font-size:10px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 4px}.tick{position:absolute;top:-3px;height:37px;width:14px;margin-left:-7px;background:transparent;z-index:2;touch-action:none;cursor:ew-resize}.tick::after{content:"";position:absolute;left:5px;top:4px;width:3px;height:23px;border-radius:4px;background:#fff;box-shadow:0 0 0 1px #38413e}.tick.locked{cursor:default}.timeline-labels{display:flex;justify-content:space-between;font-size:9px;letter-spacing:0}.stage-labels{display:grid;grid-template-columns:22px 115px 92px 1fr 38px;gap:10px;padding:21px 0 6px;font-size:9px}.stages{display:flex;flex-direction:column;gap:8px}.stage-row{display:grid;grid-template-columns:22px 115px 92px minmax(140px,1fr) 38px;gap:10px;align-items:center}.stage-row input,.setting-card input,.room-settings-grid input,.override-row input{width:100%;border:1px solid var(--line);border-radius:10px;background:var(--surface2);color:var(--primary-text-color);padding:10px 11px;font:inherit;font-size:13px}.stage-row select{width:100%}.until{color:var(--muted);font-size:11px}.icon-button{height:36px;width:38px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--muted);font-size:18px;cursor:pointer}.icon-button:disabled{opacity:.3}.danger:hover{color:#e57373;border-color:#a44}.add-button{width:100%;margin-top:11px;padding:11px;border:1px dashed rgba(160,177,170,.27);border-radius:10px;background:transparent;color:var(--primary-text-color);text-align:left;font:inherit;font-size:12px;cursor:pointer}.hint{margin-top:13px;color:var(--muted);font-size:11px}.schedule-note{display:flex;align-items:flex-start;gap:13px;color:var(--muted);font-size:11px;line-height:1.5}.schedule-note b{color:var(--primary-text-color);font-size:12px}.schedule-note p{margin-top:4px}.note-icon{font-size:20px;color:var(--accent)}
     .settings-panel{padding:21px 22px}.panel-heading{margin-bottom:17px}.panel-heading p{margin-top:5px}.settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:9px}.setting-card{min-height:75px;border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;grid-template-columns:10px 1fr 70px 20px;align-items:center;gap:8px}.setting-color{width:8px;height:32px;border-radius:5px;background:var(--color)}.setting-card b,.setting-card small{display:block}.setting-card b{font-size:12px}.setting-card small{font-size:10px;color:var(--muted);margin-top:4px}.setting-card input{text-align:right;padding:8px 7px}.setting-card em,.room-settings-grid em,.override-row em{font-size:11px;color:var(--muted);font-style:normal}.room-control-row{display:flex;align-items:center;justify-content:space-between;gap:18px;padding:13px 0;border-top:1px solid var(--line)}.room-control-row b,.room-control-row small{display:block}.room-control-row b{font-size:12px}.room-control-row small{color:var(--muted);font-size:10px;margin-top:4px;line-height:1.4}.room-settings-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;padding:16px 0}.entity-setting{min-width:0}.entity-picker{border:1px solid var(--line);border-radius:12px;background:var(--surface2);padding:10px}.picker-top{display:flex;align-items:center;gap:10px;margin-bottom:8px}.picker-top>span{white-space:nowrap;color:var(--muted);font-size:11px;font-weight:700}.picker-top input{min-width:0;flex:1;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--primary-text-color);padding:8px 10px;font:inherit;font-size:12px}.entity-chips{display:flex;flex-wrap:wrap;gap:6px;max-height:72px;overflow:auto;margin-bottom:8px}.entity-chip{border:1px solid rgba(84,185,176,.34);border-radius:999px;background:rgba(84,185,176,.12);color:var(--primary-text-color);padding:5px 9px;font:inherit;font-size:11px;cursor:pointer;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.entity-chip span{color:var(--accent);font-weight:800;margin-left:4px}.picker-empty{display:block;color:var(--muted);font-size:11px;padding:4px}.entity-options{display:flex;flex-direction:column;gap:3px;max-height:185px;overflow:auto;border-top:1px solid var(--line);padding-top:7px}.entity-option{display:flex;align-items:center;gap:9px;padding:7px 8px;border-radius:8px;cursor:pointer}.entity-option:hover{background:rgba(255,255,255,.05)}.entity-option[hidden]{display:none}.entity-option input{width:16px;height:16px;flex:none;accent-color:var(--accent)}.entity-option b,.entity-option small{display:block}.entity-option b{font-size:12px;font-weight:600}.entity-option small{font-size:10px;color:var(--muted);margin-top:2px}.room-settings-grid.selectors{grid-template-columns:repeat(2,minmax(240px,1fr));align-items:start}.room-settings-grid label>span,.entity-setting>span{display:block;font-size:10px;color:var(--muted);margin-bottom:6px}.room-settings-grid label>div{display:flex;align-items:center;gap:7px}.room-settings-grid input{padding:9px}.learning{margin-top:4px}.panel-actions{display:flex;justify-content:flex-end;padding-top:14px;border-top:1px solid var(--line)}
     .empty{min-height:340px;display:grid;align-content:center;justify-items:center;text-align:center;padding:30px;border:1px dashed var(--line);border-radius:20px;color:var(--muted)}.empty-icon{font-size:38px;color:var(--accent);margin-bottom:12px}.empty h2{color:var(--primary-text-color);font-size:19px;margin-bottom:8px}.empty p{max-width:500px;line-height:1.6;font-size:13px}.detail-dialog{width:min(506px,calc(100vw - 32px));max-width:calc(100vw - 32px);max-height:calc(100vh - 32px);margin:auto;padding:0;border:0;background:transparent;overflow:auto;color:var(--primary-text-color)}.detail-dialog::backdrop{background:rgba(0,0,0,.62);backdrop-filter:blur(3px)}.modal{position:relative;width:100%;border:1px solid var(--line);border-radius:20px;background:var(--surface);padding:27px;box-shadow:0 24px 90px rgba(0,0,0,.4)}.modal-close{position:absolute;right:17px;top:14px;background:transparent;border:0;color:var(--muted);font-size:25px;cursor:pointer}.modal h2{margin:7px 0 20px;font-size:23px}.modal-readings{display:grid;grid-template-columns:1fr 1fr;gap:10px}.modal-readings>div{padding:13px;border-radius:12px;background:var(--surface2)}.modal-readings span,.modal-readings b{display:block}.modal-readings b{font-size:21px;margin-top:7px}.modal-state{display:flex;justify-content:space-between;color:var(--muted);font-size:11px;padding:15px 0;border-bottom:1px solid var(--line)}.override-label{display:block;margin:18px 0 13px;font-size:11px;color:var(--muted);font-weight:700}.override-row{display:grid;grid-template-columns:1fr auto auto;gap:8px;align-items:center;margin-top:7px}.override-row input{font-size:15px}.override-row select{min-width:110px}.modal-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap}.modal-foot{margin-top:18px;color:var(--muted);font-size:10px}.room-open{border:0;background:transparent;color:var(--accent);font:inherit;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}.room-open:hover{text-decoration:underline}.toast{position:fixed;bottom:22px;left:50%;transform:translate(-50%,20px);opacity:0;pointer-events:none;background:#d9f4ed;color:#173b34;padding:11px 17px;border-radius:12px;font-size:12px;font-weight:700;transition:.2s;z-index:20;box-shadow:0 8px 30px #0004}.toast.show{opacity:1;transform:translate(-50%,0)}.toast.error{background:#ffe0dc;color:#642b24}
-    @media(max-width:720px){.copy-day,.copy-day>div:last-child{align-items:stretch;flex-direction:column}.copy-day>div:last-child .text-button{text-align:left;padding:7px 0}.room-settings-grid.selectors{grid-template-columns:1fr}.page{padding:18px 14px 40px}.hero{align-items:flex-start;flex-direction:column;padding:19px}.mode-buttons{justify-content:flex-start}.page-intro{align-items:flex-start;flex-direction:column}.stage-labels,.stage-row{grid-template-columns:12px 86px 48px minmax(110px,1fr) 34px;gap:6px}.stage-row input,.stage-row select{font-size:11px;padding:8px 6px}.until{font-size:9px}.schedule-card{padding:14px}.schedule-title{align-items:flex-start;flex-direction:column}.temperatures{gap:15px}.room-picker{width:100%}.room-picker select{width:100%}}
+    .now-marker{position:absolute;z-index:3;top:-2px;bottom:-2px;width:2px;background:#fff;box-shadow:0 0 0 1px #17201f;pointer-events:none}.now-marker::after{content:"";position:absolute;left:-4px;top:3px;width:10px;height:10px;border-radius:50%;background:#fff;box-shadow:0 0 0 2px var(--accent)}.now-marker span{position:absolute;left:5px;top:3px;padding:3px 5px;border-radius:5px;background:#fff;color:#15201e;font-size:9px;font-weight:800;white-space:nowrap}.now-marker.near-end span{left:-5px;transform:translateX(-100%)}.learning-head{display:flex;align-items:center;justify-content:space-between;gap:16px}.learning-head h3{font-size:16px}.learning-head p{margin-top:5px;color:var(--muted);font-size:12px}.learning-chart{min-height:270px;margin-top:18px;border:1px solid var(--line);border-radius:14px;padding:14px;background:var(--surface2)}.learning-chart svg{display:block;width:100%;height:auto;overflow:visible}.learning-chart.compact-chart{min-height:190px}.compact-chart .chart-empty{min-height:150px}.chart-empty{min-height:238px;display:grid;place-items:center;text-align:center;padding:24px;color:var(--muted);font-size:13px;line-height:1.55}.chart-grid{stroke:rgba(160,177,170,.15);stroke-width:1}.chart-label{fill:var(--muted);font-size:10px}.chart-temp{fill:none;stroke:#56c2b5;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}.chart-target{fill:none;stroke:#e6ad58;stroke-width:2;stroke-dasharray:6 5;stroke-linecap:round;stroke-linejoin:round}.temp-point{fill:#56c2b5}.target-point{fill:#e6ad58}.demand-band{fill:#bb4269;opacity:.85}.chart-legend{display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;color:var(--muted);font-size:11px}.chart-legend span{display:inline-flex;align-items:center;gap:7px}.chart-legend i{width:16px;height:3px;border-radius:3px;background:#56c2b5}.chart-legend .legend-target{background:#e6ad58}.chart-legend .legend-demand{height:7px;background:#bb4269}.learning-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:14px}.learning-metrics article{border:1px solid var(--line);border-radius:14px;padding:15px;background:var(--surface)}.learning-metrics span,.learning-metrics b{display:block}.learning-metrics span{color:var(--muted);font-size:11px}.learning-metrics b{margin-top:8px;font-size:19px}
+    @media(max-width:720px){.copy-day,.copy-day>div:last-child{align-items:stretch;flex-direction:column}.copy-day>div:last-child .text-button{text-align:left;padding:7px 0}.room-settings-grid.selectors{grid-template-columns:1fr}.page{padding:18px 14px 40px}.hero{align-items:flex-start;flex-direction:column;padding:19px}.mode-buttons{justify-content:flex-start}.page-intro{align-items:flex-start;flex-direction:column}.stage-labels,.stage-row{grid-template-columns:12px 86px 48px minmax(110px,1fr) 34px;gap:6px}.stage-row input,.stage-row select{font-size:11px;padding:8px 6px}.until{font-size:9px}.schedule-card{padding:14px}.schedule-title{align-items:flex-start;flex-direction:column}.temperatures{gap:15px}.room-picker{width:100%}.room-picker select{width:100%}.learning-head{align-items:flex-start;flex-direction:column}.learning-chart{min-height:230px;padding:8px}}
   `; }
 }
 
 customElements.define("smart-heating-panel", SmartHeatingPanel);
-
