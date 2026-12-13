@@ -2,10 +2,12 @@
 
 from homeassistant.components.sensor import SensorEntity, SensorDeviceClass, SensorStateClass
 from homeassistant.const import UnitOfTemperature
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import CONF_HOUSEHOLD_PRESENCE, DOMAIN
 from .schedule import default_schedule
+from .w100 import session_targets_room
 
 
 async def async_setup_entry(hass, entry, async_add_entities):
@@ -70,6 +72,12 @@ class RoomDiagnostic(CoordinatorEntity, SensorEntity):
         except (TypeError, ValueError):
             thermostat_temperature = None
             sensor_difference = None
+        w100_session = profiles.temporary_room_normals.get(self.entry.entry_id) or profiles.temporary_normal
+        w100_active = (
+            bool(data["w100_manual"])
+            if "w100_manual" in data
+            else session_targets_room(w100_session, self.entry.entry_id, dt_util.now())
+        )
         return {
             "smart_heating_room_id": self.entry.entry_id,
             "smart_heating_metric": self.key,
@@ -89,10 +97,16 @@ class RoomDiagnostic(CoordinatorEntity, SensorEntity):
             "room_settings": profiles.room_settings.get(self.entry.entry_id, {}),
             "external_temperature_sync_status": data.get("external_temperature_sync_status", self.coordinator.external_temperature_sync_status),
             "w100_binding": {
-                "entity_id": self.coordinator.options.get("w100_setpoint_entity"),
-                "room_ids": [self.entry.entry_id] if self.coordinator.options.get("w100_setpoint_entity") else [],
+                "entity_id": (w100_entity_id := self.coordinator.options.get("w100_setpoint_entity")),
+                "room_ids": [
+                    room_id
+                    for room_id, entity_id in profiles.values.get("w100_room_bindings", {}).items()
+                    if entity_id == w100_entity_id
+                ] if w100_entity_id else [],
             },
-            "temporary_normal": profiles.temporary_room_normals.get(self.entry.entry_id) or profiles.temporary_normal,
+            "temporary_normal": w100_session,
+            "temporary_target": w100_session,
+            "w100_active": w100_active,
             "weekly_schedule": profiles.schedules.get(self.entry.entry_id, default_schedule()),
             "learning_samples": learning.samples,
             "learning_warmup_samples": learning.warmup_samples,
@@ -103,8 +117,12 @@ class RoomDiagnostic(CoordinatorEntity, SensorEntity):
             "learning_enabled": self.coordinator.options.get("learning_enabled", True),
             "learning_actively_observing": self.coordinator.options.get("learning_enabled", True) and self.coordinator.options.get("control_enabled", False),
             "predicted_overshoot_c": data.get("predicted_overshoot", 0),
-            "override_source": override.source if override else None,
-            "override_expires_at": override.expires_at.isoformat() if override else None,
+            "override_source": override.source if override else ("w100" if w100_active else None),
+            "override_expires_at": (
+                override.expires_at.isoformat()
+                if override
+                else w100_session.get("expires_at") if w100_active and w100_session else None
+            ),
             "window_blocked": data.get("window_blocked", False),
             "window_sensors": self.coordinator.options.get("window_sensors", []),
             "household_away": data.get("household_away", False),

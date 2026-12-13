@@ -46,6 +46,22 @@ class W100Tests(unittest.TestCase):
         self.assertTrue(w100.session_targets_room(bedroom, "bedroom", now))
         self.assertFalse(w100.session_targets_room(bedroom, "office", now))
 
+    def test_w100_value_overrides_the_current_profile_target_for_its_room(self):
+        now = datetime(2026, 12, 12, 23, 0, tzinfo=timezone.utc)
+        office = w100.make_temporary_session(None, "climate.w100_office", ["office"], 22.0, now)
+        rooms = {"office": office}
+        self.assertEqual(22.0, w100.temporary_target(19.0, "office", now, rooms))
+        self.assertEqual(18.0, w100.temporary_target(18.0, "bedroom", now, rooms))
+        after_reset = datetime(2026, 12, 13, 3, 30, tzinfo=timezone.utc)
+        self.assertEqual(19.0, w100.temporary_target(19.0, "office", after_reset, rooms))
+
+    def test_same_w100_can_route_to_multiple_rooms(self):
+        now = datetime(2026, 12, 12, 22, 0, tzinfo=timezone.utc)
+        session = w100.make_temporary_session(None, "climate.w100_shared", ["office", "bedroom"], 21.5, now)
+        self.assertEqual(21.5, w100.temporary_target(19.0, "office", now, {"office": session}))
+        self.assertEqual(21.5, w100.temporary_target(18.0, "bedroom", now, {"bedroom": session}))
+        self.assertEqual(18.5, w100.temporary_target(18.5, "living_room", now, {"living_room": session}))
+
     def test_follow_up_changes_keep_the_original_reset_deadline(self):
         now = datetime(2026, 12, 12, 23, 0, tzinfo=timezone.utc)
         first = w100.make_temporary_session(None, "climate.w100", ["office"], 21.0, now)

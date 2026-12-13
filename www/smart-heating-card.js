@@ -1,7 +1,7 @@
 /* Smart Heating Control: responsive overview with an in-card room detail dialog. */
-const SMART_HEATING_VERSION = "0.4.3";
+const SMART_HEATING_VERSION = "0.4.8";
 const SMART_HEATING_PROFILE_FIELDS = [
-  ["normal_temperature", "Normal"],
+  ["normal_temperature", "Normal-Grundwert"],
   ["night_temperature", "Nacht"],
   ["comfort_temperature", "Komfort"],
   ["eco_temperature", "Eco"],
@@ -16,6 +16,7 @@ const SMART_HEATING_REASON_LABELS = {
   sensor_or_climate_unavailable: "Sensor oder Thermostat nicht verfügbar",
   household_away: "Haus ist abwesend",
   override_manual: "Manuelle Änderung aktiv",
+  override_w100: "Aqara-W100-Ziel aktiv",
   preheating_for_schedule: "Heizt für den Zeitplan vor",
   room_unoccupied_profile: "Raum unbelegt: reduziertes Profil",
   room_unoccupied_profile_idle: "Raum unbelegt: reduziertes Profil",
@@ -89,10 +90,14 @@ class SmartHeatingCard extends HTMLElement {
       room.active_profile = attributes.profile || room.active_profile;
       room.profile_mode = attributes.profile_mode || room.profile_mode;
       room.pilot = Boolean(attributes.office_pilot);
+      room.w100_binding = attributes.w100_binding || room.w100_binding;
+      room.temporary_target = attributes.temporary_target || attributes.temporary_normal || room.temporary_target;
+      room.w100_active = Boolean(attributes.w100_active);
     }
     return [...groups.values()].map((room) => ({
       ...room,
       temperature: room.metrics.current_temperature,
+      target: room.metrics.target_temperature,
       demand: room.metrics.demand,
       decision: room.metrics.decision,
       warmup: room.metrics.warmup_rate,
@@ -100,6 +105,17 @@ class SmartHeatingCard extends HTMLElement {
       profile: profileEntityId,
       clear_override: true,
     }));
+  }
+
+  _roomTarget(room) {
+    const targetState = this._hass?.states?.[room.target];
+    if (targetState && !["unknown", "unavailable"].includes(targetState.state)) {
+      const target = Number(targetState.state);
+      if (Number.isFinite(target)) return target;
+    }
+    const climate = this._hass?.states?.[room.climate];
+    const fallback = Number(climate?.attributes?.temperature ?? climate?.attributes?.current_temperature);
+    return Number.isFinite(fallback) ? fallback : 20;
   }
 
   render() {
@@ -139,11 +155,11 @@ class SmartHeatingCard extends HTMLElement {
       </style>
       <ha-card>
         <header><div><h2>${esc(this.config.title || "Heizung")}</h2><div class="caption">Raumtemperaturen und Heizbedarf</div></div><div><span class="version">v${SMART_HEATING_VERSION}</span><span class="count">${rooms.length} ${rooms.length === 1 ? "Raum" : "Räume"}</span></div></header>
-        <section class="profiles"><div class="profiles-head"><div><h3>Profiltemperaturen</h3><p>Diese fünf Zielwerte gelten hausweit.</p></div></div><div class="profile-grid">${SMART_HEATING_PROFILE_FIELDS.map(([key, label]) => `<label class="profile-field"><span>${label}</span><span class="profile-value"><input type="number" min="5" max="30" step="0.5" value="${esc(profileTemps[key] ?? 20)}" data-profile-temperature="${key}"><em>°C</em></span></label>`).join("")}</div><div class="profiles-foot"><span data-profile-save-status>${profileEntity ? "Änderungen hier speichern oder auf der Seite Heizung bearbeiten." : "Heizungsintegration nicht gefunden."}</span><button data-action="save-profile-temperatures" ${profileEntity ? "" : "disabled"}>Temperaturen speichern</button></div></section>
+        <section class="profiles"><div class="profiles-head"><div><h3>Profiltemperaturen</h3><p>Hausweite Profil-Grundwerte. Ein W100 setzt bis 03:30 Uhr das aktuelle Ziel seiner zugeordneten Räume.</p></div></div><div class="profile-grid">${SMART_HEATING_PROFILE_FIELDS.map(([key, label]) => `<label class="profile-field"><span>${label}</span><span class="profile-value"><input type="number" min="5" max="30" step="0.5" value="${esc(profileTemps[key] ?? 20)}" data-profile-temperature="${key}"><em>°C</em></span></label>`).join("")}</div><div class="profiles-foot"><span data-profile-save-status>${profileEntity ? "Änderungen hier speichern oder auf der Seite Heizung bearbeiten." : "Heizungsintegration nicht gefunden."}</span><button data-action="save-profile-temperatures" ${profileEntity ? "" : "disabled"}>Temperaturen speichern</button></div></section>
         <section class="grid">${rooms.map((r,i)=>{
           const climate=states(r.climate), temp=states(r.temperature), demand=states(r.demand);
           const now=temp?.state && !["unknown","unavailable"].includes(temp.state) ? `${Number(temp.state).toFixed(1)}°` : "—";
-          const target=climate?.attributes?.temperature ?? climate?.attributes?.current_temperature;
+          const target=this._roomTarget(r);
           const heating=["on","true"].includes(String(demand?.state).toLowerCase()) || climate?.attributes?.hvac_action === "heating";
           const profileLabel=SMART_HEATING_PROFILE_LABELS[r.active_profile] || SMART_HEATING_PROFILE_LABELS[states(r.profile)?.state] || "Profil —";
           return `<button class="room" data-room="${i}"><div class="top"><span class="name">${esc(r.name || climate?.attributes?.friendly_name || "Raum")}</span><span class="status ${heating?"heat":""}">${heating?"Heizt":"Leerlauf"}</span></div><div class="temps"><span class="current">${now}</span><span class="target">Ziel ${target != null?`${Number(target).toFixed(1)}°`:"—"}</span></div><div class="meta"><span>${esc(profileLabel)}</span><span>Details öffnen&nbsp; ↗</span></div></button>`;
@@ -155,17 +171,26 @@ class SmartHeatingCard extends HTMLElement {
     this.shadowRoot.querySelectorAll(".room").forEach((button)=>button.addEventListener("click",()=>{
       const room=rooms[Number(button.dataset.room)], climate=states(room.climate), temp=states(room.temperature), demand=states(room.demand), decision=states(room.decision), profile=states(room.profile), warmup=states(room.warmup), residual=states(room.residual);
       const current=temp?.state && !["unknown","unavailable"].includes(temp.state) ? `${Number(temp.state).toFixed(1)} °C` : "nicht verfügbar";
-      const target=climate?.attributes?.temperature ?? Number(climate?.attributes?.temperature ?? 20);
+      const target=this._roomTarget(room);
       const profileLabel=SMART_HEATING_PROFILE_LABELS[room.active_profile] || SMART_HEATING_PROFILE_LABELS[profile?.state] || "Kein Profil";
       const selectedSensor=states(room.temperature_sensor);
       const sensorName=selectedSensor?.attributes?.friendly_name || room.temperature_sensor || "Nicht zugeordnet";
       const reasonLabel=SMART_HEATING_REASON_LABELS[decision?.state] || decision?.state || "Noch keine Entscheidung";
-      detail.innerHTML=`<button class="close" aria-label="Schließen">×</button><h3>${esc(room.name || climate?.attributes?.friendly_name || "Raum")}</h3><div class="caption">Aktives Profil: ${esc(profileLabel)}${room.profile_mode==="schedule"?" · Zeitplan":""}${room.pilot?" · Pilotraum":""}</div><div class="hero"><strong>${esc(current)}</strong><span>Raumtemperatur</span></div><div class="sensor-line">Temperaturfühler: <strong>${esc(sensorName)}</strong>${selectedSensor?.state && !["unknown","unavailable"].includes(selectedSensor.state)?` · ${esc(Number(selectedSensor.state).toFixed(1))} °C`:" · kein Messwert"}</div><div class="stats"><div class="stat"><span class="label">Heizbedarf</span><span class="value">${["on","true"].includes(String(demand?.state).toLowerCase())?"Wärme angefordert":"Kein Bedarf"}</span></div><div class="stat"><span class="label">Reglerstatus</span><span class="value">${esc(reasonLabel)}</span></div><div class="stat"><span class="label">Aufwärmrate</span><span class="value">${esc(warmup?.state ?? "—")} °C/h</span></div><div class="stat"><span class="label">Nachwärme</span><span class="value">${esc(residual?.state ?? "—")} °C</span></div></div><div class="control"><label><span>Manuelles Ziel</span><strong class="selected">${Number(target).toFixed(1)} °C</strong></label><input type="range" min="${climate?.attributes?.min_temp ?? 5}" max="${climate?.attributes?.max_temp ?? 30}" step="0.5" value="${Number(target)}"><div class="expiry"><span>Override läuft ab nach</span><select class="ttl"><option value="60">1 Stunde</option><option value="120" selected>2 Stunden</option><option value="240">4 Stunden</option><option value="480">8 Stunden</option></select></div><p class="hint">Der Wert gilt nur für diesen Raum. Die Heizung übernimmt ihn, wenn „Thermostat aktiv steuern“ eingeschaltet ist.</p></div><div class="actions"><button class="quiet reset">Override löschen</button><button class="apply">Ziel übernehmen</button></div>`;
+      const w100Id=room.w100_binding?.entity_id;
+      const w100Entity=states(w100Id);
+      const w100StateValue=w100Id?.startsWith("climate.") ? w100Entity?.attributes?.temperature : w100Entity?.state;
+      const w100RoomCount=room.w100_binding?.room_ids?.length || 1;
+      const w100Active=Boolean(room.w100_active && room.temporary_target && Date.parse(room.temporary_target.expires_at)>Date.now());
+      const w100Expiry=w100Active ? new Date(room.temporary_target.expires_at).toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}) : "03:30";
+      const w100Line=w100Id ? `<div class="sensor-line">W100: <strong>${esc(w100Entity?.attributes?.friendly_name || w100Id)}</strong>${Number.isFinite(Number(w100StateValue)) ? ` · Sollwert ${Number(w100StateValue).toFixed(1)} °C` : ""}${w100Active ? ` · Raumziel ${Number(room.temporary_target.temperature).toFixed(1)} °C bis ${esc(w100Expiry)}` : ""}${w100RoomCount>1 ? ` · wirkt in ${w100RoomCount} Räumen` : ""}</div>` : "";
+      const expiryControl=w100Id ? `<div class="expiry"><span>W100-Ziel läuft ab um</span><strong>03:30 Uhr</strong></div>` : `<div class="expiry"><span>Override läuft ab nach</span><select class="ttl"><option value="60">1 Stunde</option><option value="120" selected>2 Stunden</option><option value="240">4 Stunden</option><option value="480">8 Stunden</option></select></div>`;
+      const targetHint=w100Id ? "Der Zielwert ändert den zugeordneten W100 und gilt als aktuelles Raumziel bis 03:30 Uhr." : "Der Wert gilt nur für diesen Raum und läuft nach der gewählten Zeit ab. Die Heizung übernimmt ihn, wenn „Thermostat aktiv steuern“ eingeschaltet ist.";
+      detail.innerHTML=`<button class="close" aria-label="Schließen">×</button><h3>${esc(room.name || climate?.attributes?.friendly_name || "Raum")}</h3><div class="caption">Aktives Profil: ${esc(profileLabel)}${room.profile_mode==="schedule"?" · Zeitplan":""}${room.pilot?" · Pilotraum":""}</div><div class="hero"><strong>${esc(current)}</strong><span>Raumtemperatur</span></div><div class="sensor-line">Temperaturfühler: <strong>${esc(sensorName)}</strong>${selectedSensor?.state && !["unknown","unavailable"].includes(selectedSensor.state)?` · ${esc(Number(selectedSensor.state).toFixed(1))} °C`:" · kein Messwert"}</div>${w100Line}<div class="stats"><div class="stat"><span class="label">Heizbedarf</span><span class="value">${["on","true"].includes(String(demand?.state).toLowerCase())?"Wärme angefordert":"Kein Bedarf"}</span></div><div class="stat"><span class="label">Reglerstatus</span><span class="value">${esc(reasonLabel)}</span></div><div class="stat"><span class="label">Aufwärmrate</span><span class="value">${esc(warmup?.state ?? "—")} °C/h</span></div><div class="stat"><span class="label">Nachwärme</span><span class="value">${esc(residual?.state ?? "—")} °C</span></div></div><div class="control"><label><span>Aktuelles Raumziel</span><strong class="selected">${Number(target).toFixed(1)} °C</strong></label><input type="range" min="${w100Entity?.attributes?.min_temp ?? w100Entity?.attributes?.min ?? climate?.attributes?.min_temp ?? 5}" max="${w100Entity?.attributes?.max_temp ?? w100Entity?.attributes?.max ?? climate?.attributes?.max_temp ?? 30}" step="${w100Entity?.attributes?.target_temp_step ?? w100Entity?.attributes?.step ?? climate?.attributes?.target_temp_step ?? 0.5}" value="${Number(target)}">${expiryControl}<p class="hint">${targetHint}</p></div><div class="actions"><button class="quiet reset">Ziel zurücksetzen</button><button class="apply">${w100Id ? "W100 übernehmen" : "Ziel übernehmen"}</button></div>`;
       const slider=detail.querySelector("input"), selected=detail.querySelector(".selected"); slider.addEventListener("input",()=>selected.textContent=`${Number(slider.value).toFixed(1)} °C`);
       const closeDialog=()=>{this._dialogOpen=false;dialog.close();this.render();};
       detail.querySelector(".close").onclick=closeDialog;
-      detail.querySelector(".apply").onclick=async()=>{try{await this._hass.callService("smart_heating","set_override",{room_id:room.room_id,temperature:Number(slider.value),source:"manual",ttl_minutes:Number(detail.querySelector(".ttl").value)});closeDialog();}catch(error){detail.querySelector(".apply").textContent=error.message||"Speichern fehlgeschlagen";}};
-      detail.querySelector(".reset").onclick=async()=>{if(room.clear_override)await this._hass.callService("smart_heating","clear_override",{room_id:room.room_id});closeDialog();};
+      detail.querySelector(".apply").onclick=async()=>{try{if(w100Id){if(!w100Entity)throw new Error("Der zugeordnete W100 ist nicht verfügbar.");if(w100Id.startsWith("climate."))await this._hass.callService("climate","set_temperature",{entity_id:w100Id,temperature:Number(slider.value)});else if(w100Id.startsWith("input_number."))await this._hass.callService("input_number","set_value",{entity_id:w100Id,value:Number(slider.value)});else throw new Error("Der W100-Eingang hat einen nicht unterstützten Typ.");}else{await this._hass.callService("smart_heating","set_override",{room_id:room.room_id,temperature:Number(slider.value),source:"manual",ttl_minutes:Number(detail.querySelector(".ttl").value)});}closeDialog();}catch(error){detail.querySelector(".apply").textContent=error.message||"Speichern fehlgeschlagen";}};
+      detail.querySelector(".reset").onclick=async()=>{try{if(w100Id)await this._hass.callService("smart_heating","clear_temporary_normal",{room_id:room.room_id});if(room.clear_override)await this._hass.callService("smart_heating","clear_override",{room_id:room.room_id});closeDialog();}catch(error){detail.querySelector(".reset").textContent=error.message||"Zurücksetzen fehlgeschlagen";}};
       dialog.addEventListener("cancel",()=>{this._dialogOpen=false;setTimeout(()=>this.render(),0);},{once:true});
       dialog.addEventListener("close",()=>{this._dialogOpen=false;},{once:true});
       dialog.addEventListener("click",(event)=>{if(event.target===dialog)closeDialog();});

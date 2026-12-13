@@ -41,7 +41,7 @@ def make_temporary_session(
 
 
 def session_targets_room(session: dict | None, room_id: str, now: datetime) -> bool:
-    """Whether an unexpired temporary Normal value applies to this room."""
+    """Whether an unexpired temporary W100 target applies to this room."""
     if not session:
         return False
     try:
@@ -54,6 +54,26 @@ def session_targets_room(session: dict | None, room_id: str, now: datetime) -> b
         )
     except TypeError:
         return False
+
+
+def temporary_target(
+    base_target: float,
+    room_id: str,
+    now: datetime,
+    room_sessions: dict[str, dict],
+    global_session: dict | None = None,
+) -> float:
+    """Apply the active W100 value as this room's temporary current target."""
+    session = room_sessions.get(room_id)
+    if not session_targets_room(session, room_id, now):
+        session = global_session
+    if not session_targets_room(session, room_id, now):
+        return base_target
+    try:
+        temperature = float(session["temperature"])
+    except (KeyError, TypeError, ValueError):
+        return base_target
+    return temperature if 5 <= temperature <= 30 else base_target
 
 
 def changed_setpoint(entity_id: str, old_state, new_state) -> float | None:

@@ -1,12 +1,15 @@
 {
   "domain": "smart_heating",
   "name": "Smart Heating Control",
-  "codeowners": ["@henryscp"],
+  "codeowners": [
+    "@henryscp"
+  ],
   "config_flow": true,
-  "dependencies": ["panel_custom"],
+  "dependencies": [
+    "panel_custom"
+  ],
   "documentation": "https://github.com/henryscp/Heizungsintegration",
   "issue_tracker": "https://github.com/henryscp/Heizungsintegration/issues",
   "iot_class": "local_polling",
-  "version": "0.4.7"
+  "version": "0.4.8"
 }
-

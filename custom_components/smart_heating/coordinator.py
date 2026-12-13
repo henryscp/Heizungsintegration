@@ -276,6 +276,10 @@ class RoomCoordinator(DataUpdateCoordinator):
             self.reason = f"override_{override.source}"
             demand = current < target - self.options[CONF_HYSTERESIS]
             predicted = 0.0
+        elif w100_manual:
+            self.reason = "override_w100"
+            demand = current < target - self.options[CONF_HYSTERESIS]
+            predicted = 0.0
         else:
             if room_unoccupied and self.profiles.profile == "schedule":
                 profile = self.options[CONF_UNOCCUPIED_PROFILE]
@@ -304,7 +308,7 @@ class RoomCoordinator(DataUpdateCoordinator):
                             demand = self.learning.warmup_ready and should_preheat(current, next_target, predicted, self.learning.warmup_c_per_hour, seconds_until, self.options[CONF_PREHEAT_MAX_HOURS])
                             if demand:
                                 self.reason = "preheating_for_schedule"
-        data = {"current_temperature": current, "target_temperature": target, "demand": demand, "reason": self.reason, "profile": profile, "override": override, "learning": self.learning, "predicted_overshoot": predicted, "window_blocked": window_blocked, "household_away": household_away, "room_unoccupied": room_unoccupied, "master_blocked": master_blocked, "outdoor_blocked": outdoor_blocked, "outdoor_temperature": outdoor_state.state if outdoor_state else None, "external_temperature_sync_status": self.external_temperature_sync_status}
+        data = {"current_temperature": current, "target_temperature": target, "demand": demand, "reason": self.reason, "profile": profile, "override": override, "learning": self.learning, "predicted_overshoot": predicted, "window_blocked": window_blocked, "household_away": household_away, "room_unoccupied": room_unoccupied, "master_blocked": master_blocked, "outdoor_blocked": outdoor_blocked, "outdoor_temperature": outdoor_state.state if outdoor_state else None, "external_temperature_sync_status": self.external_temperature_sync_status, "w100_manual": w100_manual}
         if self.options[CONF_CONTROL_ENABLED]:
             await self._async_apply_target(climate, target if demand else self.options[CONF_IDLE_TEMPERATURE])
         return data
