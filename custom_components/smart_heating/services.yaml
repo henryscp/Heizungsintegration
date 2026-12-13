@@ -171,4 +171,11 @@ set_w100_binding:
         object:
 clear_temporary_normal:
   name: Zeitweisen Normalwert beenden
-  description: Beendet den W100-Zeitwert und verwendet wieder den gespeicherten Normalwert.
+  description: Beendet einen W100-Zeitwert. Mit Raum-ID wird nur dieser Raum zurückgesetzt; ohne Raum-ID werden alle zurückgesetzt.
+  fields:
+    room_id:
+      name: Raum-ID
+      description: Optional die interne ID des Raums, dessen zeitweiser W100-Wert beendet werden soll.
+      selector:
+        text:
+

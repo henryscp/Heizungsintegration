@@ -8,8 +8,8 @@
           "room_name": "Room name",
           "room_sensor": "External room temperature sensor",
           "climate_entity": "Thermostat",
-          "external_temperature_input_entity": "Thermostat external temperature input (optional)",
-          "external_temperature_source_select_entity": "Thermostat external sensor selection (optional)",
+          "external_temperature_input_entity": "Write target for room temperature in thermostat (optional)",
+          "w100_setpoint_entity": "Aqara W100 setpoint for this room (optional)",
           "window_sensors": "Window contacts in this room (optional)",
           "room_presence_sensors": "Presence sensors in this room (optional)",
           "household_presence_entities": "People for household presence detection (office pilot)"
@@ -18,6 +18,8 @@
     },
     "error": {
       "sensor_must_be_temperature_sensor": "Choose a separate room temperature sensor.",
+      "w100_entity_not_found": "The selected W100 setpoint entity is not available.",
+      "w100_already_assigned": "This W100 setpoint is already assigned to another room.",
       "external_temperature_input_not_found": "The selected thermostat temperature input is not available.",
       "external_temperature_input_invalid": "Choose a temperature input in °C.",
       "external_temperature_source_requires_input": "Select an external temperature input before selecting a source control.",
@@ -30,13 +32,13 @@
     "step": {
       "init": {
         "title": "Room devices",
-        "description": "Assign the room sensor, thermostat, window contacts and presence sensors here. Selecting an external thermostat input enables automatic synchronization.",
+        "description": "Assign the room sensor, thermostat, window contacts and presence sensors here. The room sensor is synchronized to the selected thermostat input. The W100 setpoint applies only to this room.",
         "data": {
           "room_name": "Room name",
           "room_sensor": "External room temperature sensor",
           "climate_entity": "Thermostat",
-          "external_temperature_input_entity": "Thermostat external temperature input (optional)",
-          "external_temperature_source_select_entity": "Thermostat external sensor selection (optional)",
+          "external_temperature_input_entity": "Write target for room temperature in thermostat (optional)",
+          "w100_setpoint_entity": "Aqara W100 setpoint for this room (optional)",
           "window_sensors": "Window contacts in this room (optional)",
           "room_presence_sensors": "Presence sensors in this room (optional)",
           "household_presence_entities": "People for household presence detection (office pilot)"

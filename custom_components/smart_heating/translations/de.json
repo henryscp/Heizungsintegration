@@ -3,13 +3,13 @@
     "step": {
       "user": {
         "title": "Smarte Heizungssteuerung",
-        "description": "Ordne hier die Geräte und Sensoren des Raums zu. Der erste Raum wird automatisch als Pilot markiert. Wenn du einen externen Thermostateingang auswählst, wird die Temperatur automatisch synchronisiert.",
+        "description": "Ordne hier die Geräte und Sensoren des Raums zu. Der erste Raum wird automatisch als Pilot markiert. Der Raumfühler wird auf den gewählten Thermostateingang synchronisiert. Die W100-Zuordnung gilt ausschließlich für diesen Raum.",
         "data": {
           "room_name": "Raumname",
           "room_sensor": "Externer Raumtemperaturfühler",
           "climate_entity": "Thermostat",
-          "external_temperature_input_entity": "Externer Temperatureingang des Thermostats (optional)",
-          "external_temperature_source_select_entity": "Auswahl des externen Thermostatfühlers (optional)",
+          "external_temperature_input_entity": "Temperatureingang des Thermostats für den Raumfühler (optional)",
+          "w100_setpoint_entity": "Aqara-W100-Sollwert für diesen Raum (optional)",
           "window_sensors": "Fensterkontakte in diesem Raum (optional)",
           "room_presence_sensors": "Präsenzsensoren in diesem Raum (optional)",
           "household_presence_entities": "Personen für die hausweite Anwesenheitserkennung (Büro-Pilot)"
@@ -18,6 +18,8 @@
     },
     "error": {
       "sensor_must_be_temperature_sensor": "Wähle einen separaten Temperaturfühler für den Raum aus.",
+      "w100_entity_not_found": "Die ausgewählte W100-Sollwertquelle ist nicht verfügbar.",
+      "w100_already_assigned": "Dieser W100-Sollwert ist bereits einem anderen Raum zugeordnet.",
       "external_temperature_input_not_found": "Der ausgewählte Temperatureingang des Thermostats ist nicht verfügbar.",
       "external_temperature_input_invalid": "Wähle einen Temperatureingang in °C aus.",
       "external_temperature_source_requires_input": "Wähle zuerst einen externen Temperatureingang aus.",
@@ -30,13 +32,13 @@
     "step": {
       "init": {
         "title": "Raumgeräte",
-        "description": "Hier ordnest du Raumfühler, Thermostat, Fensterkontakte und Präsenzsensoren zu. Mit einem ausgewählten externen Thermostateingang wird die Temperatur automatisch synchronisiert.",
+        "description": "Hier ordnest du Raumfühler, Thermostat, Fensterkontakte und Präsenzsensoren zu. Der Raumfühler wird automatisch auf den gewählten Temperatureingang des Thermostats synchronisiert. Der W100 gilt nur für diesen Raum.",
         "data": {
           "room_name": "Raumname",
           "room_sensor": "Externer Raumtemperaturfühler",
           "climate_entity": "Thermostat",
-          "external_temperature_input_entity": "Externer Temperatureingang des Thermostats (optional)",
-          "external_temperature_source_select_entity": "Auswahl des externen Thermostatfühlers (optional)",
+          "external_temperature_input_entity": "Temperatureingang des Thermostats für den Raumfühler (optional)",
+          "w100_setpoint_entity": "Aqara-W100-Sollwert für diesen Raum (optional)",
           "window_sensors": "Fensterkontakte in diesem Raum (optional)",
           "room_presence_sensors": "Präsenzsensoren in diesem Raum (optional)",
           "household_presence_entities": "Personen für die hausweite Anwesenheitserkennung (Büro-Pilot)"
