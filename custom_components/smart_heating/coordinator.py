@@ -5,6 +5,7 @@ import logging
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.event import async_track_state_change_event
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.storage import Store
@@ -219,6 +220,8 @@ class RoomCoordinator(DataUpdateCoordinator):
                 await self._async_apply_target(climate, self.options[CONF_IDLE_TEMPERATURE])
             return {"current_temperature": current, "target_temperature": self.target_for_profile(), "demand": False, "reason": self.reason, "profile": self.profile, "override": active_override(self.override, now), "learning": self.learning, "window_blocked": window_blocked, "household_away": household_away, "room_unoccupied": room_unoccupied, "external_temperature_sync_status": self.external_temperature_sync_status}
         w100_manual = session_targets_room(
+            self.profiles.temporary_room_normals.get(self.entry.entry_id), self.entry.entry_id, dt_util.now()
+        ) or session_targets_room(
             self.profiles.temporary_normal, self.entry.entry_id, dt_util.now()
         )
         learn(
@@ -339,7 +342,22 @@ class RoomCoordinator(DataUpdateCoordinator):
         """Set a configured device selector to its supported external mode once per retry window."""
         entity_id = self.options.get(CONF_EXTERNAL_TEMP_SOURCE_SELECT)
         if not entity_id:
-            return "unconfigured"
+            registry = er.async_get(self.hass)
+            thermostat = registry.async_get(self.climate_entity)
+            if thermostat and thermostat.device_id:
+                for registered in registry.entities.values():
+                    if registered.device_id != thermostat.device_id or not registered.entity_id.startswith("select."):
+                        continue
+                    candidate = self.hass.states.get(registered.entity_id)
+                    if candidate and supports_external_temperature_source(
+                        registered.entity_id,
+                        candidate.attributes.get("options", []),
+                        candidate.attributes.get("friendly_name", ""),
+                    ):
+                        entity_id = registered.entity_id
+                        break
+        if not entity_id:
+            return "source_not_found"
         state = self.hass.states.get(entity_id)
         if state is None or state.state in ("unknown", "unavailable"):
             return "source_select_unavailable"
@@ -390,3 +408,4 @@ class RoomCoordinator(DataUpdateCoordinator):
         except Exception:
             self.last_applied = previous_applied
             raise
+

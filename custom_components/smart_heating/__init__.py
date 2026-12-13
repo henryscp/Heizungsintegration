@@ -22,6 +22,7 @@ from .const import (
     CONF_MASTER_OFF_ENTITY, CONF_MASTER_ON_MEANS_HEATING, CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_CUTOFF,
     CONF_EXTERNAL_TEMP_INPUT, CONF_EXTERNAL_TEMP_SYNC,
     CONF_EXTERNAL_TEMP_SOURCE_SELECT,
+    CONF_W100_SETPOINT_ENTITY,
     CONF_LEARNING_ENABLED,
     CONF_NIGHT_TEMPERATURE,
     CONF_NORMAL_TEMPERATURE,
@@ -64,7 +65,7 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
         hass,
         frontend_url_path="smart-heating",
         webcomponent_name="smart-heating-panel",
-        module_url="/smart-heating/panel.js?v=0.4.6",
+        module_url="/smart-heating/panel.js?v=0.4.7",
         sidebar_title="Heizung",
         sidebar_icon="mdi:radiator",
         require_admin=False,
@@ -142,7 +143,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
         await refresh_rooms()
 
     async def clear_temporary_normal(call: ServiceCall) -> None:
-        await manager().async_clear_temporary_normal()
+        await manager().async_clear_temporary_normal(call.data.get("room_id"))
         await refresh_rooms()
 
     async def set_profile(call: ServiceCall) -> None:
@@ -305,32 +306,49 @@ async def _async_register_services(hass: HomeAssistant) -> None:
         vol.Optional("entity_id"): str,
         vol.Optional("room_ids", default=[]): [str],
     }))
-    hass.services.async_register(DOMAIN, "clear_temporary_normal", clear_temporary_normal)
+    hass.services.async_register(DOMAIN, "clear_temporary_normal", clear_temporary_normal, schema=vol.Schema({vol.Optional("room_id"): str}))
     domain_data["services_registered"] = True
 
 
 def _async_update_w100_listener(hass: HomeAssistant, profiles: GlobalProfiles) -> None:
-    """Listen only to the explicitly selected W100 setpoint source."""
+    """Listen to legacy W100 inputs and room-specific configured setpoint sources."""
     domain_data = hass.data[DOMAIN]
     cancel = domain_data.pop("w100_listener_cancel", None)
     if cancel:
         cancel()
-    entity_id = profiles.values.get("w100_entity")
-    if not entity_id:
+    bindings = {}
+    for room_id, entity_id in profiles.values.get("w100_room_bindings", {}).items():
+        if entity_id:
+            bindings.setdefault(entity_id, []).append(room_id)
+    for entry in hass.config_entries.async_entries(DOMAIN):
+        entity_id = {**entry.data, **entry.options}.get(CONF_W100_SETPOINT_ENTITY)
+        if entity_id:
+            room_ids = bindings.setdefault(entity_id, [])
+            if entry.entry_id not in room_ids:
+                room_ids.append(entry.entry_id)
+    legacy_entity_id = profiles.values.get("w100_entity")
+    entity_ids = set(bindings)
+    if legacy_entity_id:
+        entity_ids.add(legacy_entity_id)
+    if not entity_ids:
         return
 
     async def handle_w100_change(event) -> None:
         old_state = event.data.get("old_state")
         new_state = event.data.get("new_state")
+        entity_id = event.data.get("entity_id")
         temperature = changed_setpoint(entity_id, old_state, new_state)
         if temperature is None:
             return
-        if await profiles.async_apply_w100_setpoint(entity_id, temperature):
+        applied = await profiles.async_apply_w100_setpoint(entity_id, temperature)
+        for room_id in bindings.get(entity_id, []):
+            applied = await profiles.async_apply_room_w100_setpoint(room_id, entity_id, temperature) or applied
+        if applied:
             for room in tuple(hass.data[DOMAIN].values()):
                 if hasattr(room, "async_request_refresh"):
                     await room.async_request_refresh()
 
-    domain_data["w100_listener_cancel"] = async_track_state_change_event(hass, [entity_id], handle_w100_change)
+    domain_data["w100_listener_cancel"] = async_track_state_change_event(hass, list(entity_ids), handle_w100_change)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEntry) -> bool:
@@ -342,6 +360,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEnt
         await profiles.async_load()
         domain_data["profiles"] = profiles
     entry_values = {**entry.data, **entry.options}
+    await profiles.async_migrate_legacy_w100(
+        [configured_entry.entry_id for configured_entry in hass.config_entries.async_entries(DOMAIN)]
+    )
+    if CONF_W100_SETPOINT_ENTITY in entry_values:
+        await profiles.async_set_room_w100_binding(
+            entry.entry_id, entry_values.get(CONF_W100_SETPOINT_ENTITY)
+        )
     if entry_values.get("office_pilot") and CONF_HOUSEHOLD_PRESENCE in entry_values:
         await profiles.async_set_household_presence(
             _validate_entity_ids(
@@ -352,7 +377,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEnt
     mapping_keys = (
         CONF_EXTERNAL_TEMP_INPUT, CONF_EXTERNAL_TEMP_SYNC,
         CONF_EXTERNAL_TEMP_SOURCE_SELECT, CONF_WINDOW_SENSORS,
-        CONF_ROOM_PRESENCE_SENSORS,
+        CONF_ROOM_PRESENCE_SENSORS, CONF_W100_SETPOINT_ENTITY,
     )
     migrated_mapping = {key: migrated_values[key] for key in mapping_keys if key in migrated_values}
     if any(entry_values.get(key) != value for key, value in migrated_mapping.items()):

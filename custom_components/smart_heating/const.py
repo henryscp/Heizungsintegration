@@ -33,6 +33,7 @@ CONF_OUTDOOR_CUTOFF = "outdoor_heating_cutoff"
 CONF_EXTERNAL_TEMP_INPUT = "external_temperature_input_entity"
 CONF_EXTERNAL_TEMP_SYNC = "external_temperature_sync_enabled"
 CONF_EXTERNAL_TEMP_SOURCE_SELECT = "external_temperature_source_select_entity"
+CONF_W100_SETPOINT_ENTITY = "w100_setpoint_entity"
 DEFAULTS = {
     CONF_CONTROL_ENABLED: False,
     CONF_OFFICE_PILOT: False,
@@ -69,3 +70,4 @@ PROFILE_SCHEDULE = "schedule"
 PROFILES = (PROFILE_NORMAL, PROFILE_NIGHT, PROFILE_COMFORT, PROFILE_ECO, PROFILE_AWAY)
 PROFILE_MODES = (PROFILE_SCHEDULE, *PROFILES)
 OVERRIDE_PRIORITIES = {"schedule": 10, "profile": 20, "presence": 30, "thermostat": 40, "manual": 50, "safety": 100}
+

@@ -35,6 +35,17 @@ class W100Tests(unittest.TestCase):
         self.assertFalse(w100.session_targets_room(selected, "bedroom", now))
         self.assertFalse(w100.session_targets_room(all_rooms, "office", datetime(2026, 12, 13, 3, 30, tzinfo=timezone.utc)))
 
+    def test_multiple_w100_sources_can_hold_independent_room_targets(self):
+        now = datetime(2026, 12, 12, 22, 0, tzinfo=timezone.utc)
+        office = w100.make_temporary_session(None, "climate.w100_office", ["office"], 21.5, now)
+        bedroom = w100.make_temporary_session(None, "input_number.w100_bedroom", ["bedroom"], 19.0, now)
+        self.assertEqual("climate.w100_office", office["entity_id"])
+        self.assertEqual(21.5, office["temperature"])
+        self.assertTrue(w100.session_targets_room(office, "office", now))
+        self.assertFalse(w100.session_targets_room(office, "bedroom", now))
+        self.assertTrue(w100.session_targets_room(bedroom, "bedroom", now))
+        self.assertFalse(w100.session_targets_room(bedroom, "office", now))
+
     def test_follow_up_changes_keep_the_original_reset_deadline(self):
         now = datetime(2026, 12, 12, 23, 0, tzinfo=timezone.utc)
         first = w100.make_temporary_session(None, "climate.w100", ["office"], 21.0, now)
@@ -68,3 +79,4 @@ class W100Tests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

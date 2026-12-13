@@ -89,10 +89,10 @@ class RoomDiagnostic(CoordinatorEntity, SensorEntity):
             "room_settings": profiles.room_settings.get(self.entry.entry_id, {}),
             "external_temperature_sync_status": data.get("external_temperature_sync_status", self.coordinator.external_temperature_sync_status),
             "w100_binding": {
-                "entity_id": profiles.values.get("w100_entity"),
-                "room_ids": profiles.values.get("w100_room_ids", []),
+                "entity_id": self.coordinator.options.get("w100_setpoint_entity"),
+                "room_ids": [self.entry.entry_id] if self.coordinator.options.get("w100_setpoint_entity") else [],
             },
-            "temporary_normal": profiles.temporary_normal,
+            "temporary_normal": profiles.temporary_room_normals.get(self.entry.entry_id) or profiles.temporary_normal,
             "weekly_schedule": profiles.schedules.get(self.entry.entry_id, default_schedule()),
             "learning_samples": learning.samples,
             "learning_warmup_samples": learning.warmup_samples,
@@ -115,3 +115,4 @@ class RoomDiagnostic(CoordinatorEntity, SensorEntity):
             "room_unoccupied": data.get("room_unoccupied", False),
             "room_presence_sensors": self.coordinator.options.get("room_presence_sensors", []),
         }
+

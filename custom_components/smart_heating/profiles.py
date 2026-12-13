@@ -55,6 +55,7 @@ class GlobalProfiles:
         self.room_settings: dict[str, dict] = {}
         self.schedules: dict[str, dict] = {}
         self.temporary_normal: dict | None = None
+        self.temporary_room_normals: dict[str, dict] = {}
         self.loaded_from_store = False
 
     async def async_load(self) -> None:
@@ -65,6 +66,7 @@ class GlobalProfiles:
             self.room_settings = stored.get("room_settings", {})
             self.schedules = stored.get("schedules", {})
             self.temporary_normal = stored.get("temporary_normal")
+            self.temporary_room_normals = stored.get("temporary_room_normals", {})
             valid_schedules = {}
             for room_id, schedule in self.schedules.items():
                 try:
@@ -162,9 +164,63 @@ class GlobalProfiles:
         await self._async_save()
         return True
 
-    async def async_clear_temporary_normal(self) -> None:
-        """End a temporary W100 Normal change; the unchanged base value reappears."""
+    async def async_set_room_w100_binding(self, room_id: str, entity_id: str | None) -> None:
+        """Store a W100 setpoint source for exactly one room."""
+        bindings = dict(self.values.get("w100_room_bindings", {}))
+        if bindings.get(room_id) != entity_id:
+            self.temporary_room_normals.pop(room_id, None)
+        if entity_id:
+            bindings[room_id] = entity_id
+        else:
+            bindings.pop(room_id, None)
+            self.temporary_room_normals.pop(room_id, None)
+        if self.values.get("w100_entity") == entity_id and entity_id:
+            self.temporary_normal = None
+        self.values["w100_room_bindings"] = bindings
+        self.loaded_from_store = True
+        await self._async_save()
+
+    async def async_migrate_legacy_w100(self, room_ids: list[str]) -> None:
+        """Convert the old house-wide W100 source into explicit room bindings once."""
+        entity_id = self.values.get("w100_entity")
+        if not entity_id:
+            return
+        bindings = dict(self.values.get("w100_room_bindings", {}))
+        selected = self.values.get("w100_room_ids", [])
+        targets = selected or room_ids
+        for room_id in targets:
+            bindings.setdefault(room_id, entity_id)
+            if self.temporary_normal and session_targets_room(self.temporary_normal, room_id, dt_util.now()):
+                self.temporary_room_normals.setdefault(room_id, dict(self.temporary_normal))
+        self.values["w100_room_bindings"] = bindings
+        self.values["w100_entity"] = None
+        self.values["w100_room_ids"] = []
         self.temporary_normal = None
+        self.loaded_from_store = True
+        await self._async_save()
+
+    async def async_apply_room_w100_setpoint(self, room_id: str, entity_id: str, temperature: float) -> bool:
+        """Apply a W100 setpoint as a temporary Normal target for one room."""
+        if self.values.get("w100_room_bindings", {}).get(room_id) != entity_id:
+            return False
+        now = dt_util.now()
+        session = make_temporary_session(
+            self.temporary_room_normals.get(room_id), entity_id, [room_id], temperature, now
+        )
+        if session is None:
+            return False
+        self.temporary_room_normals[room_id] = session
+        self.loaded_from_store = True
+        await self._async_save()
+        return True
+
+    async def async_clear_temporary_normal(self, room_id: str | None = None) -> None:
+        """End a temporary W100 Normal change; the unchanged base value reappears."""
+        if room_id:
+            self.temporary_room_normals.pop(room_id, None)
+        else:
+            self.temporary_normal = None
+            self.temporary_room_normals = {}
         await self._async_save()
 
     async def async_set_household_presence(self, entity_ids: list[str]) -> None:
@@ -192,6 +248,7 @@ class GlobalProfiles:
             "room_settings": self.room_settings,
             "schedules": self.schedules,
             "temporary_normal": self.temporary_normal,
+            "temporary_room_normals": self.temporary_room_normals,
         })
 
     async def async_set_profile(self, profile: str) -> None:
@@ -222,9 +279,12 @@ class GlobalProfiles:
         }[profile]
         room_value = self.room_settings.get(room_id, {}).get(key)
         target = float(room_value if room_value is not None else self.values[key])
-        if profile == "normal" and session_targets_room(self.temporary_normal, room_id, now):
+        temporary_normal = self.temporary_room_normals.get(room_id)
+        if not session_targets_room(temporary_normal, room_id, now):
+            temporary_normal = self.temporary_normal
+        if profile == "normal" and session_targets_room(temporary_normal, room_id, now):
             try:
-                temporary_temperature = float(self.temporary_normal["temperature"])
+                temporary_temperature = float(temporary_normal["temperature"])
             except (KeyError, TypeError, ValueError):
                 temporary_temperature = target
             if 5 <= temporary_temperature <= 30:
