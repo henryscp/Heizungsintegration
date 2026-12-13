@@ -27,7 +27,7 @@ class ProfileSelect(CoordinatorEntity, SelectEntity):
 
     @property
     def extra_state_attributes(self):
-        return {"smart_heating_global_profile": True, "profile_temperatures": self.coordinator.profiles.values}
+        return {"smart_heating_global_profile": True, "profile_temperatures": self.coordinator.profiles.values, "global_safety_settings": {key: self.coordinator.profiles.values.get(key) for key in ("master_off_entity", "master_on_means_heating", "outdoor_temperature_sensor", "outdoor_heating_cutoff")}}
 
     async def async_select_option(self, option):
         await self.coordinator.profiles.async_set_profile(option)
@@ -41,4 +41,3 @@ class ProfileSelect(CoordinatorEntity, SelectEntity):
         if awaitables:
             import asyncio
             await asyncio.gather(*awaitables)
-

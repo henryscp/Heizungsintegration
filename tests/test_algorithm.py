@@ -20,21 +20,56 @@ class AlgorithmTests(unittest.TestCase):
         self.assertEqual("below_target", result.reason)
 
     def test_residual_heat_reduces_effective_target(self):
-        result = decide(19.8, 20.0, 0.2, LearningState(residual_c=0.5), 1.0)
+        result = decide(19.8, 20.0, 0.2, LearningState(residual_c=0.5, residual_samples=3), 1.0)
         self.assertFalse(result.demand)
         self.assertEqual(0.5, result.predicted_overshoot)
 
+    def test_unready_residual_uses_conservative_fallback(self):
+        result = decide(19.8, 20.0, 0.2, LearningState(residual_c=1.5, residual_samples=2), 1.0)
+        self.assertEqual(0.2, result.predicted_overshoot)
+
     def test_overshoot_learning_uses_idle_rise(self):
-        state = LearningState(last_temp=20.0, last_sample_at=datetime(2026, 12, 11, tzinfo=timezone.utc))
+        state = LearningState(last_temp=20.0, last_sample_at=datetime(2026, 12, 11, tzinfo=timezone.utc), last_heating=False)
         learn(state, 20.4, state.last_sample_at + timedelta(minutes=10), heating=False)
         self.assertGreater(state.residual_c, 0.2)
         self.assertEqual(1, state.samples)
+        self.assertEqual(1, state.residual_samples)
 
     def test_warmup_learning_ignores_sensor_drop(self):
-        state = LearningState(last_temp=20.0, last_sample_at=datetime(2026, 12, 11, tzinfo=timezone.utc))
+        state = LearningState(last_temp=20.0, last_sample_at=datetime(2026, 12, 11, tzinfo=timezone.utc), last_heating=True)
         learn(state, 19.8, state.last_sample_at + timedelta(minutes=10), heating=True)
         self.assertEqual(1.0, state.warmup_c_per_hour)
         self.assertEqual(0, state.samples)
+
+    def test_short_coordinator_updates_do_not_move_learning_anchor(self):
+        state = LearningState()
+        start = datetime(2026, 12, 11, tzinfo=timezone.utc)
+        learn(state, 20.0, start, heating=True)
+        learn(state, 20.1, start + timedelta(seconds=30), heating=True)
+        self.assertEqual(start, state.last_sample_at)
+        self.assertEqual(0, state.samples)
+        learn(state, 20.3, start + timedelta(minutes=5), heating=True)
+        self.assertEqual(1, state.warmup_samples)
+        self.assertEqual(1, state.samples)
+
+    def test_learning_resets_when_interval_is_not_eligible(self):
+        state = LearningState()
+        start = datetime(2026, 12, 11, tzinfo=timezone.utc)
+        learn(state, 20.0, start, heating=True)
+        learn(state, 20.5, start + timedelta(minutes=6), heating=True, eligible=False)
+        self.assertIsNone(state.last_sample_at)
+        learn(state, 20.6, start + timedelta(minutes=7), heating=True)
+        self.assertEqual(0, state.samples)
+
+    def test_learning_restarts_sample_after_heat_state_transition(self):
+        state = LearningState()
+        start = datetime(2026, 12, 11, tzinfo=timezone.utc)
+        learn(state, 20.0, start, heating=True)
+        learn(state, 20.2, start + timedelta(minutes=5), heating=False)
+        self.assertEqual(0, state.samples)
+        self.assertEqual(1, state.rejected_samples)
+        learn(state, 20.3, start + timedelta(minutes=10), heating=False)
+        self.assertEqual(1, state.residual_samples)
 
     def test_schedule_preheat_uses_learned_warmup_rate_and_cap(self):
         self.assertTrue(should_preheat(18.0, 20.0, 0.0, 1.0, 3600, 2.0))
@@ -44,4 +79,3 @@ class AlgorithmTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
