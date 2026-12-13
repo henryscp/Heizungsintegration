@@ -3,27 +3,43 @@
     "step": {
       "user": {
         "title": "Smart Heating Control",
-        "description": "Select the room sensor and thermostat. Set profiles and schedules afterward on the Heating sidebar page.",
+        "description": "Select the room's devices and sensors here. The first room is automatically marked as the pilot. Selecting an external thermostat input enables automatic temperature synchronization.",
         "data": {
           "room_name": "Room name",
           "room_sensor": "External room temperature sensor",
           "climate_entity": "Thermostat",
-          "office_pilot": "Use as the isolated office pilot"
+          "external_temperature_input_entity": "Thermostat external temperature input (optional)",
+          "external_temperature_source_select_entity": "Thermostat external sensor selection (optional)",
+          "window_sensors": "Window contacts in this room (optional)",
+          "room_presence_sensors": "Presence sensors in this room (optional)",
+          "household_presence_entities": "People for household presence detection (office pilot)"
         }
       }
     },
-    "error": {"sensor_must_be_temperature_sensor": "Choose a separate room temperature sensor."},
+    "error": {
+      "sensor_must_be_temperature_sensor": "Choose a separate room temperature sensor.",
+      "external_temperature_input_not_found": "The selected thermostat temperature input is not available.",
+      "external_temperature_input_invalid": "Choose a temperature input in °C.",
+      "external_temperature_source_requires_input": "Select an external temperature input before selecting a source control.",
+      "external_temperature_source_invalid": "Choose a selector that offers an external temperature source.",
+      "external_temperature_source_restore_failed": "The thermostat source cannot be safely reset. Select local_temperature on the thermostat first, then save the device mapping again."
+    },
     "abort": {"already_configured": "A room controller already exists for this thermostat."}
   },
   "options": {
     "step": {
       "init": {
         "title": "Room devices",
-        "description": "Only device assignment is configured here. Heating behavior and temperatures are on the Heating sidebar page.",
+        "description": "Assign the room sensor, thermostat, window contacts and presence sensors here. Selecting an external thermostat input enables automatic synchronization.",
         "data": {
           "room_name": "Room name",
           "room_sensor": "External room temperature sensor",
-          "climate_entity": "Thermostat"
+          "climate_entity": "Thermostat",
+          "external_temperature_input_entity": "Thermostat external temperature input (optional)",
+          "external_temperature_source_select_entity": "Thermostat external sensor selection (optional)",
+          "window_sensors": "Window contacts in this room (optional)",
+          "room_presence_sensors": "Presence sensors in this room (optional)",
+          "household_presence_entities": "People for household presence detection (office pilot)"
         }
       }
     }

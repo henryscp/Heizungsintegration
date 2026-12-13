@@ -111,6 +111,28 @@ class GlobalProfiles:
         self.loaded_from_store = True
         await self._async_save()
 
+    async def async_migrate_device_mapping(self, room_id: str, entry_data: dict) -> dict:
+        """Move legacy sensor-sync mapping out of graphical room settings."""
+        legacy = self.room_settings.get(room_id, {})
+        keys = (
+            CONF_EXTERNAL_TEMP_INPUT, CONF_EXTERNAL_TEMP_SYNC,
+            CONF_EXTERNAL_TEMP_SOURCE_SELECT, CONF_WINDOW_SENSORS,
+            CONF_ROOM_PRESENCE_SENSORS,
+        )
+        migrated = dict(entry_data)
+        changed = False
+        for key in keys:
+            if key not in migrated and key in legacy:
+                migrated[key] = legacy[key]
+                changed = True
+            if key in legacy:
+                legacy.pop(key)
+                changed = True
+        if changed:
+            self.room_settings[room_id] = legacy
+            await self._async_save()
+        return migrated
+
     async def async_set_w100_binding(self, entity_id: str | None, room_ids: list[str] | None) -> None:
         """Store the selected W100 setpoint source and the rooms it may update."""
         new_room_ids = list(dict.fromkeys(room_ids or [])) if entity_id else []
@@ -208,3 +230,4 @@ class GlobalProfiles:
             if 5 <= temporary_temperature <= 30:
                 target = temporary_temperature
         return target
+

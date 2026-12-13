@@ -3,27 +3,43 @@
     "step": {
       "user": {
         "title": "Smarte Heizungssteuerung",
-        "description": "Wähle Raumfühler und Thermostat aus. Temperaturen und Zeitplan stellst du anschließend in der Seitenleiste unter „Heizung“ ein.",
+        "description": "Ordne hier die Geräte und Sensoren des Raums zu. Der erste Raum wird automatisch als Pilot markiert. Wenn du einen externen Thermostateingang auswählst, wird die Temperatur automatisch synchronisiert.",
         "data": {
           "room_name": "Raumname",
           "room_sensor": "Externer Raumtemperaturfühler",
           "climate_entity": "Thermostat",
-          "office_pilot": "Als isolierten Büro-Pilot verwenden"
+          "external_temperature_input_entity": "Externer Temperatureingang des Thermostats (optional)",
+          "external_temperature_source_select_entity": "Auswahl des externen Thermostatfühlers (optional)",
+          "window_sensors": "Fensterkontakte in diesem Raum (optional)",
+          "room_presence_sensors": "Präsenzsensoren in diesem Raum (optional)",
+          "household_presence_entities": "Personen für die hausweite Anwesenheitserkennung (Büro-Pilot)"
         }
       }
     },
-    "error": {"sensor_must_be_temperature_sensor": "Wähle einen separaten Temperaturfühler für den Raum aus."},
+    "error": {
+      "sensor_must_be_temperature_sensor": "Wähle einen separaten Temperaturfühler für den Raum aus.",
+      "external_temperature_input_not_found": "Der ausgewählte Temperatureingang des Thermostats ist nicht verfügbar.",
+      "external_temperature_input_invalid": "Wähle einen Temperatureingang in °C aus.",
+      "external_temperature_source_requires_input": "Wähle zuerst einen externen Temperatureingang aus.",
+      "external_temperature_source_invalid": "Wähle eine Auswahl, die eine externe Temperaturquelle anbietet.",
+      "external_temperature_source_restore_failed": "Die Thermostat-Quellenauswahl lässt sich nicht sicher zurückstellen. Wähle am Thermostat zuerst local_temperature und speichere danach die Raumgeräte-Zuordnung erneut."
+    },
     "abort": {"already_configured": "Für dieses Thermostat gibt es bereits eine Raumsteuerung."}
   },
   "options": {
     "step": {
       "init": {
         "title": "Raumgeräte",
-        "description": "Hier ordnest du nur die Geräte zu. Die Heizungssteuerung und alle Temperaturwerte findest du in der Seitenleiste unter „Heizung“.",
+        "description": "Hier ordnest du Raumfühler, Thermostat, Fensterkontakte und Präsenzsensoren zu. Mit einem ausgewählten externen Thermostateingang wird die Temperatur automatisch synchronisiert.",
         "data": {
           "room_name": "Raumname",
           "room_sensor": "Externer Raumtemperaturfühler",
-          "climate_entity": "Thermostat"
+          "climate_entity": "Thermostat",
+          "external_temperature_input_entity": "Externer Temperatureingang des Thermostats (optional)",
+          "external_temperature_source_select_entity": "Auswahl des externen Thermostatfühlers (optional)",
+          "window_sensors": "Fensterkontakte in diesem Raum (optional)",
+          "room_presence_sensors": "Präsenzsensoren in diesem Raum (optional)",
+          "household_presence_entities": "Personen für die hausweite Anwesenheitserkennung (Büro-Pilot)"
         }
       }
     }

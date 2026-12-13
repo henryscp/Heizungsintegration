@@ -64,7 +64,7 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
         hass,
         frontend_url_path="smart-heating",
         webcomponent_name="smart-heating-panel",
-        module_url="/smart-heating/panel.js",
+        module_url="/smart-heating/panel.js?v=0.4.6",
         sidebar_title="Heizung",
         sidebar_icon="mdi:radiator",
         require_admin=False,
@@ -342,6 +342,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEnt
         await profiles.async_load()
         domain_data["profiles"] = profiles
     entry_values = {**entry.data, **entry.options}
+    if entry_values.get("office_pilot") and CONF_HOUSEHOLD_PRESENCE in entry_values:
+        await profiles.async_set_household_presence(
+            _validate_entity_ids(
+                entry_values[CONF_HOUSEHOLD_PRESENCE], "person", CONF_HOUSEHOLD_PRESENCE
+            )
+        )
+    migrated_values = await profiles.async_migrate_device_mapping(entry.entry_id, entry_values)
+    mapping_keys = (
+        CONF_EXTERNAL_TEMP_INPUT, CONF_EXTERNAL_TEMP_SYNC,
+        CONF_EXTERNAL_TEMP_SOURCE_SELECT, CONF_WINDOW_SENSORS,
+        CONF_ROOM_PRESENCE_SENSORS,
+    )
+    migrated_mapping = {key: migrated_values[key] for key in mapping_keys if key in migrated_values}
+    if any(entry_values.get(key) != value for key, value in migrated_mapping.items()):
+        hass.config_entries.async_update_entry(
+            entry, data={**entry.data, **migrated_mapping}
+        )
     if not profiles.loaded_from_store:
         legacy_profiles = {
             key: entry_values[key]
@@ -399,3 +416,4 @@ async def async_unload_entry(hass: HomeAssistant, entry: config_entries.ConfigEn
         frontend.async_remove_panel(hass, "smart-heating", warn_if_unknown=False)
         hass.data[DOMAIN]["panel_registered"] = False
     return True
+
