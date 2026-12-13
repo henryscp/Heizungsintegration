@@ -3,45 +3,62 @@
     "step": {
       "user": {
         "title": "Smart Heating Control",
-        "description": "Select the room's devices and sensors here. The first room is automatically marked as the pilot. Selecting an external thermostat input enables automatic temperature synchronization.",
+        "description": "Wähle die Geräte und Sensoren dieses Raums aus. Der erste Raum ist automatisch als Pilotraum markiert. Zentrale Heizsperren werden dort einmal für alle Räume eingestellt.",
         "data": {
           "room_name": "Room name",
           "room_sensor": "External room temperature sensor",
           "climate_entity": "Thermostat",
           "external_temperature_input_entity": "Write target for room temperature in thermostat (optional)",
-          "w100_setpoint_entity": "Aqara W100 setpoint for this room (optional)",
+          "w100_setpoint_entity": "Aqara-W100-Sollwert für diesen Raum (optional; dieselbe Quelle kann mehreren Räumen zugeordnet werden)",
           "window_sensors": "Window contacts in this room (optional)",
           "room_presence_sensors": "Presence sensors in this room (optional)",
-          "household_presence_entities": "People for household presence detection (office pilot)"
+          "household_presence_entities": "People for household presence detection (office pilot)",
+          "master_off_entity": "Zentraler Master-Schalter / Heizsperre (alle Räume)",
+          "master_on_means_heating": "Schalter „An“ bedeutet: Heizung freigegeben",
+          "outdoor_temperature_sensor": "Zentraler Außentemperaturfühler (alle Räume)",
+          "outdoor_heating_cutoff": "Heizsperre ab Außentemperatur (°C)"
+        },
+        "data_description": {
+          "w100_setpoint_entity": "Änderungen an diesem Sollwert setzen bis 03:30 Uhr das aktuelle Ziel aller zugeordneten Räume."
         }
       }
     },
     "error": {
       "sensor_must_be_temperature_sensor": "Choose a separate room temperature sensor.",
       "w100_entity_not_found": "The selected W100 setpoint entity is not available.",
-      "w100_already_assigned": "This W100 setpoint is already assigned to another room.",
       "external_temperature_input_not_found": "The selected thermostat temperature input is not available.",
       "external_temperature_input_invalid": "Choose a temperature input in °C.",
       "external_temperature_source_requires_input": "Select an external temperature input before selecting a source control.",
       "external_temperature_source_invalid": "Choose a selector that offers an external temperature source.",
       "external_temperature_source_restore_failed": "The thermostat source cannot be safely reset. Select local_temperature on the thermostat first, then save the device mapping again."
     },
-    "abort": {"already_configured": "A room controller already exists for this thermostat."}
+    "abort": {
+      "already_configured": "A room controller already exists for this thermostat."
+    }
   },
   "options": {
     "step": {
       "init": {
         "title": "Room devices",
-        "description": "Assign the room sensor, thermostat, window contacts and presence sensors here. The room sensor is synchronized to the selected thermostat input. The W100 setpoint applies only to this room.",
+        "description": "Ordne Raumfühler, Thermostat, Fensterkontakte, Präsenzsensoren und optional den W100 zu. Der Raumfühler wird mit dem Thermostateingang synchronisiert. Die zentrale Heizsperre wird nur im Pilotraum für alle Räume eingestellt; ein W100 kann mehrere zugeordnete Räume gemeinsam steuern.",
         "data": {
           "room_name": "Room name",
           "room_sensor": "External room temperature sensor",
           "climate_entity": "Thermostat",
           "external_temperature_input_entity": "Write target for room temperature in thermostat (optional)",
-          "w100_setpoint_entity": "Aqara W100 setpoint for this room (optional)",
+          "w100_setpoint_entity": "Aqara-W100-Sollwert für diesen Raum (optional; dieselbe Quelle kann mehreren Räumen zugeordnet werden)",
           "window_sensors": "Window contacts in this room (optional)",
           "room_presence_sensors": "Presence sensors in this room (optional)",
-          "household_presence_entities": "People for household presence detection (office pilot)"
+          "household_presence_entities": "People for household presence detection (office pilot)",
+          "master_off_entity": "Zentraler Master-Schalter / Heizsperre (alle Räume)",
+          "master_on_means_heating": "Schalter „An“ bedeutet: Heizung freigegeben",
+          "outdoor_temperature_sensor": "Zentraler Außentemperaturfühler (alle Räume)",
+          "outdoor_heating_cutoff": "Heizsperre ab Außentemperatur (°C)"
+        },
+        "data_description": {
+          "w100_setpoint_entity": "Änderungen an diesem Sollwert setzen bis 03:30 Uhr das aktuelle Ziel aller zugeordneten Räume.",
+          "master_off_entity": "Wird gemeinsam mit den übrigen zentralen Heizsperren für alle Räume verwendet.",
+          "outdoor_temperature_sensor": "Wird gemeinsam mit den übrigen zentralen Heizsperren für alle Räume verwendet."
         }
       }
     }
@@ -50,9 +67,15 @@
     "select": {
       "profile": {
         "name": "Global heating profile",
-        "state": {"schedule": "Schedule", "normal": "Normal", "night": "Night", "comfort": "Comfort", "eco": "Eco", "away": "Away"}
+        "state": {
+          "schedule": "Schedule",
+          "normal": "Normal",
+          "night": "Night",
+          "comfort": "Comfort",
+          "eco": "Eco",
+          "away": "Away"
+        }
       }
     }
   }
 }
-

@@ -12,6 +12,10 @@ from .const import (
     CONF_EXTERNAL_TEMP_SOURCE_SELECT,
     CONF_EXTERNAL_TEMP_SYNC,
     CONF_HOUSEHOLD_PRESENCE,
+    CONF_MASTER_OFF_ENTITY,
+    CONF_MASTER_ON_MEANS_HEATING,
+    CONF_OUTDOOR_SENSOR,
+    CONF_OUTDOOR_CUTOFF,
     CONF_ROOM_PRESENCE_SENSORS,
     CONF_OFFICE_PILOT,
     CONF_ROOM_NAME,
@@ -85,6 +89,24 @@ def _room_schema(values: dict) -> vol.Schema:
         )] = selector.EntitySelector(
             selector.EntitySelectorConfig(domain="person", multiple=True)
         )
+        for key, domains in (
+            (CONF_MASTER_OFF_ENTITY, ["input_boolean", "switch", "binary_sensor"]),
+            (CONF_OUTDOOR_SENSOR, ["sensor"]),
+        ):
+            field = vol.Optional(key, default=values[key]) if values.get(key) else vol.Optional(key)
+            schema[field] = selector.EntitySelector(
+                selector.EntitySelectorConfig(domain=domains, multiple=False)
+            )
+        schema[vol.Optional(
+            CONF_MASTER_ON_MEANS_HEATING,
+            default=bool(values.get(CONF_MASTER_ON_MEANS_HEATING, False)),
+        )] = selector.BooleanSelector()
+        schema[vol.Optional(
+            CONF_OUTDOOR_CUTOFF,
+            default=values.get(CONF_OUTDOOR_CUTOFF, 18.0),
+        )] = selector.NumberSelector(
+            selector.NumberSelectorConfig(min=5, max=35, step=0.5, mode=selector.NumberSelectorMode.BOX)
+        )
     return vol.Schema(schema)
 
 
@@ -107,16 +129,12 @@ class SmartHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             for key in (CONF_EXTERNAL_TEMP_INPUT, CONF_W100_SETPOINT_ENTITY):
                 user_input[key] = user_input.get(key) or None
             user_input[CONF_EXTERNAL_TEMP_SOURCE_SELECT] = None
+            if user_input[CONF_OFFICE_PILOT]:
+                for key in (CONF_MASTER_OFF_ENTITY, CONF_OUTDOOR_SENSOR):
+                    user_input[key] = user_input.get(key) or None
+                user_input.setdefault(CONF_MASTER_ON_MEANS_HEATING, False)
+                user_input.setdefault(CONF_OUTDOOR_CUTOFF, 18.0)
             mapping_error = _validate_mapping(self.hass, user_input)
-            if not mapping_error and user_input.get(CONF_W100_SETPOINT_ENTITY):
-                profiles = self.hass.data.get(DOMAIN, {}).get("profiles")
-                existing_bindings = profiles.values.get("w100_room_bindings", {}) if profiles else {}
-                if any(
-                    ({**entry.data, **entry.options}.get(CONF_W100_SETPOINT_ENTITY)
-                     == user_input[CONF_W100_SETPOINT_ENTITY])
-                    for entry in self.hass.config_entries.async_entries(DOMAIN)
-                ) or any(entity == user_input[CONF_W100_SETPOINT_ENTITY] for entity in existing_bindings.values()):
-                    mapping_error = "w100_already_assigned"
             if mapping_error:
                 errors["base"] = mapping_error
             elif user_input[CONF_ROOM_SENSOR] == user_input[CONF_CLIMATE_ENTITY]:
@@ -140,32 +158,52 @@ class SmartHeatingOptionsFlow(config_entries.OptionsFlowWithReload):
         legacy_room_settings = profiles.room_settings.get(self.config_entry.entry_id, {}) if profiles else {}
         if "office_pilot" in legacy_room_settings:
             values[CONF_OFFICE_PILOT] = legacy_room_settings["office_pilot"]
-        if CONF_OFFICE_PILOT in values and values[CONF_OFFICE_PILOT] and CONF_HOUSEHOLD_PRESENCE not in values and profiles:
-            values[CONF_HOUSEHOLD_PRESENCE] = profiles.values.get(CONF_HOUSEHOLD_PRESENCE, [])
+        is_pilot = bool(values.get(CONF_OFFICE_PILOT))
+        if is_pilot and profiles:
+            values[CONF_HOUSEHOLD_PRESENCE] = profiles.values.get(CONF_HOUSEHOLD_PRESENCE, values.get(CONF_HOUSEHOLD_PRESENCE, []))
+            for key, default in (
+                (CONF_MASTER_OFF_ENTITY, None),
+                (CONF_MASTER_ON_MEANS_HEATING, False),
+                (CONF_OUTDOOR_SENSOR, None),
+                (CONF_OUTDOOR_CUTOFF, 18.0),
+            ):
+                values[key] = profiles.values.get(key, default)
         if user_input is not None:
             user_input[CONF_ROOM_NAME] = user_input[CONF_ROOM_NAME].strip()
             user_input[CONF_EXTERNAL_TEMP_SYNC] = bool(user_input.get(CONF_EXTERNAL_TEMP_INPUT))
             for key in (CONF_EXTERNAL_TEMP_INPUT, CONF_W100_SETPOINT_ENTITY):
                 user_input[key] = user_input.get(key) or None
             user_input[CONF_EXTERNAL_TEMP_SOURCE_SELECT] = None
+            is_pilot = bool(values.get(CONF_OFFICE_PILOT))
+            if is_pilot:
+                for key in (CONF_MASTER_OFF_ENTITY, CONF_OUTDOOR_SENSOR):
+                    user_input[key] = user_input.get(key) or None
+                user_input[CONF_MASTER_ON_MEANS_HEATING] = bool(
+                    user_input.get(CONF_MASTER_ON_MEANS_HEATING, False)
+                )
+                try:
+                    user_input[CONF_OUTDOOR_CUTOFF] = float(
+                        user_input.get(CONF_OUTDOOR_CUTOFF, 18.0)
+                    )
+                except (TypeError, ValueError):
+                    user_input[CONF_OUTDOOR_CUTOFF] = 18.0
+                user_input[CONF_OFFICE_PILOT] = True
             mapping_error = _validate_mapping(self.hass, user_input)
-            if not mapping_error and user_input.get(CONF_W100_SETPOINT_ENTITY):
-                profiles = self.hass.data.get(DOMAIN, {}).get("profiles")
-                existing_bindings = profiles.values.get("w100_room_bindings", {}) if profiles else {}
-                if any(
-                    entry.entry_id != self.config_entry.entry_id
-                    and ({**entry.data, **entry.options}.get(CONF_W100_SETPOINT_ENTITY)
-                         == user_input[CONF_W100_SETPOINT_ENTITY])
-                    for entry in self.hass.config_entries.async_entries(DOMAIN)
-                ) or any(
-                    room_id != self.config_entry.entry_id
-                    and entity == user_input[CONF_W100_SETPOINT_ENTITY]
-                    for room_id, entity in existing_bindings.items()
-                ):
-                    mapping_error = "w100_already_assigned"
             if mapping_error:
                 errors = {"base": mapping_error}
             else:
+                if is_pilot:
+                    profiles = self.hass.data.get(DOMAIN, {}).get("profiles")
+                    if profiles:
+                        await profiles.async_update({
+                            key: user_input[key]
+                            for key in (
+                                CONF_MASTER_OFF_ENTITY,
+                                CONF_MASTER_ON_MEANS_HEATING,
+                                CONF_OUTDOOR_SENSOR,
+                                CONF_OUTDOOR_CUTOFF,
+                            )
+                        })
                 self.hass.config_entries.async_update_entry(self.config_entry, title=user_input[CONF_ROOM_NAME])
                 return self.async_create_entry(title="", data=user_input)
         else:

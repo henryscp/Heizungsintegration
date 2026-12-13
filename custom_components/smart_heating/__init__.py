@@ -65,7 +65,7 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
         hass,
         frontend_url_path="smart-heating",
         webcomponent_name="smart-heating-panel",
-        module_url="/smart-heating/panel.js?v=0.4.7",
+        module_url="/smart-heating/panel.js?v=0.4.8",
         sidebar_title="Heizung",
         sidebar_icon="mdi:radiator",
         require_admin=False,
@@ -344,6 +344,10 @@ def _async_update_w100_listener(hass: HomeAssistant, profiles: GlobalProfiles) -
         for room_id in bindings.get(entity_id, []):
             applied = await profiles.async_apply_room_w100_setpoint(room_id, entity_id, temperature) or applied
         if applied:
+            for room_id in bindings.get(entity_id, []):
+                room = hass.data[DOMAIN].get(room_id)
+                if hasattr(room, "clear_override"):
+                    room.clear_override()
             for room in tuple(hass.data[DOMAIN].values()):
                 if hasattr(room, "async_request_refresh"):
                     await room.async_request_refresh()
@@ -373,6 +377,22 @@ async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEnt
                 entry_values[CONF_HOUSEHOLD_PRESENCE], "person", CONF_HOUSEHOLD_PRESENCE
             )
         )
+    if entry_values.get("office_pilot"):
+        global_safety_values = {
+            key: entry_values[key]
+            for key in (
+                CONF_MASTER_OFF_ENTITY,
+                CONF_MASTER_ON_MEANS_HEATING,
+                CONF_OUTDOOR_SENSOR,
+                CONF_OUTDOOR_CUTOFF,
+            )
+            if key in entry_values
+        }
+        if global_safety_values:
+            await profiles.async_update(global_safety_values)
+            for coordinator in tuple(domain_data.values()):
+                if hasattr(coordinator, "update_state_listeners"):
+                    coordinator.update_state_listeners()
     migrated_values = await profiles.async_migrate_device_mapping(entry.entry_id, entry_values)
     mapping_keys = (
         CONF_EXTERNAL_TEMP_INPUT, CONF_EXTERNAL_TEMP_SYNC,

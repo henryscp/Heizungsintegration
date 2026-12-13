@@ -39,7 +39,7 @@ from .const import (
 )
 from .schedule import default_schedule, profile_at, validate_schedule
 from .safety import household_is_away
-from .w100 import make_temporary_session, session_targets_room
+from .w100 import make_temporary_session, session_targets_room, temporary_target
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -146,7 +146,7 @@ class GlobalProfiles:
         await self._async_save()
 
     async def async_apply_w100_setpoint(self, entity_id: str, temperature: float) -> bool:
-        """Temporarily apply a W100 value to Normal without overwriting its base value."""
+        """Temporarily apply a W100 value as this room’s current target."""
         if entity_id != self.values.get("w100_entity") or not 5 <= temperature <= 30:
             return False
         now = dt_util.now()
@@ -200,7 +200,7 @@ class GlobalProfiles:
         await self._async_save()
 
     async def async_apply_room_w100_setpoint(self, room_id: str, entity_id: str, temperature: float) -> bool:
-        """Apply a W100 setpoint as a temporary Normal target for one room."""
+        """Apply a W100 setpoint as a temporary current target for one room."""
         if self.values.get("w100_room_bindings", {}).get(room_id) != entity_id:
             return False
         now = dt_util.now()
@@ -215,7 +215,7 @@ class GlobalProfiles:
         return True
 
     async def async_clear_temporary_normal(self, room_id: str | None = None) -> None:
-        """End a temporary W100 Normal change; the unchanged base value reappears."""
+        """End a temporary W100 target; the active schedule profile resumes."""
         if room_id:
             self.temporary_room_normals.pop(room_id, None)
         else:
@@ -282,12 +282,11 @@ class GlobalProfiles:
         temporary_normal = self.temporary_room_normals.get(room_id)
         if not session_targets_room(temporary_normal, room_id, now):
             temporary_normal = self.temporary_normal
-        if profile == "normal" and session_targets_room(temporary_normal, room_id, now):
-            try:
-                temporary_temperature = float(temporary_normal["temperature"])
-            except (KeyError, TypeError, ValueError):
-                temporary_temperature = target
-            if 5 <= temporary_temperature <= 30:
-                target = temporary_temperature
-        return target
+        return temporary_target(
+            target,
+            room_id,
+            now,
+            self.temporary_room_normals,
+            self.temporary_normal,
+        )
 
