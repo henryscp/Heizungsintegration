@@ -26,6 +26,13 @@ CONF_ROOM_PRESENCE_SENSORS = "room_presence_sensors"
 CONF_PRESENCE_TIMEOUT = "presence_timeout_minutes"
 CONF_UNOCCUPIED_PROFILE = "unoccupied_profile"
 CONF_HOUSEHOLD_PRESENCE = "household_presence_entities"
+CONF_MASTER_OFF_ENTITY = "master_off_entity"
+CONF_MASTER_ON_MEANS_HEATING = "master_on_means_heating"
+CONF_OUTDOOR_SENSOR = "outdoor_temperature_sensor"
+CONF_OUTDOOR_CUTOFF = "outdoor_heating_cutoff"
+CONF_EXTERNAL_TEMP_INPUT = "external_temperature_input_entity"
+CONF_EXTERNAL_TEMP_SYNC = "external_temperature_sync_enabled"
+CONF_EXTERNAL_TEMP_SOURCE_SELECT = "external_temperature_source_select_entity"
 DEFAULTS = {
     CONF_CONTROL_ENABLED: False,
     CONF_OFFICE_PILOT: False,
@@ -43,6 +50,12 @@ DEFAULTS = {
     CONF_WINDOW_SENSORS: [],
     CONF_ROOM_PRESENCE_SENSORS: [],
     CONF_HOUSEHOLD_PRESENCE: [],
+    CONF_MASTER_OFF_ENTITY: None,
+    CONF_MASTER_ON_MEANS_HEATING: False,
+    CONF_OUTDOOR_SENSOR: None,
+    CONF_OUTDOOR_CUTOFF: 18.0,
+    CONF_EXTERNAL_TEMP_INPUT: None,
+    CONF_EXTERNAL_TEMP_SYNC: False,
     CONF_OVERSHOOT_LIMIT: 1.0,
     CONF_LEARNING_ENABLED: True,
 }
@@ -55,5 +68,4 @@ PROFILE_AWAY = "away"
 PROFILE_SCHEDULE = "schedule"
 PROFILES = (PROFILE_NORMAL, PROFILE_NIGHT, PROFILE_COMFORT, PROFILE_ECO, PROFILE_AWAY)
 PROFILE_MODES = (PROFILE_SCHEDULE, *PROFILES)
-OVERRIDE_PRIORITIES = {"schedule": 10, "profile": 20, "presence": 30, "manual": 50, "safety": 100}
-
+OVERRIDE_PRIORITIES = {"schedule": 10, "profile": 20, "presence": 30, "thermostat": 40, "manual": 50, "safety": 100}

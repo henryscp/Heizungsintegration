@@ -55,12 +55,29 @@ class RoomDiagnostic(CoordinatorEntity, SensorEntity):
         learning = data.get("learning", self.coordinator.learning)
         override = data.get("override")
         profiles = self.coordinator.profiles
+        climate_state = self.coordinator.hass.states.get(self.coordinator.climate_entity)
+        room_sensor_state = self.coordinator.hass.states.get(self.coordinator.sensor_entity)
+        thermostat_temperature = None
+        sensor_difference = None
+        try:
+            if climate_state is not None:
+                thermostat_temperature = float(climate_state.attributes.get("current_temperature"))
+            room_temperature = float(data.get("current_temperature"))
+            thermostat_unit = str(self.coordinator.hass.config.units.temperature_unit)
+            sensor_unit = room_sensor_state.attributes.get("unit_of_measurement") if room_sensor_state else None
+            if thermostat_temperature is not None and thermostat_unit == "°C" and sensor_unit in ("°C", "C", "℃"):
+                sensor_difference = round(room_temperature - thermostat_temperature, 2)
+        except (TypeError, ValueError):
+            thermostat_temperature = None
+            sensor_difference = None
         return {
             "smart_heating_room_id": self.entry.entry_id,
             "smart_heating_metric": self.key,
             "room_name": self.entry.title,
             "room_sensor_entity": self.coordinator.sensor_entity,
             "climate_entity": self.coordinator.climate_entity,
+            "thermostat_local_temperature": thermostat_temperature,
+            "external_sensor_minus_thermostat_c": sensor_difference,
             "office_pilot": self.coordinator.options.get("office_pilot", False),
             "control_enabled": self.coordinator.options.get("control_enabled", False),
             "profile": data.get("profile", self.coordinator.profile),
@@ -70,8 +87,21 @@ class RoomDiagnostic(CoordinatorEntity, SensorEntity):
                 if key.endswith("_temperature") and key != "idle_temperature"
             },
             "room_settings": profiles.room_settings.get(self.entry.entry_id, {}),
+            "external_temperature_sync_status": data.get("external_temperature_sync_status", self.coordinator.external_temperature_sync_status),
+            "w100_binding": {
+                "entity_id": profiles.values.get("w100_entity"),
+                "room_ids": profiles.values.get("w100_room_ids", []),
+            },
+            "temporary_normal": profiles.temporary_normal,
             "weekly_schedule": profiles.schedules.get(self.entry.entry_id, default_schedule()),
             "learning_samples": learning.samples,
+            "learning_warmup_samples": learning.warmup_samples,
+            "learning_residual_samples": learning.residual_samples,
+            "learning_rejected_samples": learning.rejected_samples,
+            "learning_warmup_quality": learning.warmup_quality,
+            "learning_residual_quality": learning.residual_quality,
+            "learning_enabled": self.coordinator.options.get("learning_enabled", True),
+            "learning_actively_observing": self.coordinator.options.get("learning_enabled", True) and self.coordinator.options.get("control_enabled", False),
             "predicted_overshoot_c": data.get("predicted_overshoot", 0),
             "override_source": override.source if override else None,
             "override_expires_at": override.expires_at.isoformat() if override else None,
@@ -79,7 +109,9 @@ class RoomDiagnostic(CoordinatorEntity, SensorEntity):
             "window_sensors": self.coordinator.options.get("window_sensors", []),
             "household_away": data.get("household_away", False),
             "household_presence_entities": profiles.values.get(CONF_HOUSEHOLD_PRESENCE, []),
+            "master_heating_blocked": data.get("master_blocked", False),
+            "outdoor_heating_blocked": data.get("outdoor_blocked", False),
+            "outdoor_temperature": data.get("outdoor_temperature"),
             "room_unoccupied": data.get("room_unoccupied", False),
             "room_presence_sensors": self.coordinator.options.get("room_presence_sensors", []),
         }
-

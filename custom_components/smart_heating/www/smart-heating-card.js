@@ -1,5 +1,5 @@
 /* Smart Heating Control: responsive overview with an in-card room detail dialog. */
-const SMART_HEATING_VERSION = "0.4.4";
+const SMART_HEATING_VERSION = "0.4.5";
 const SMART_HEATING_PROFILE_FIELDS = [
   ["normal_temperature", "Normal"],
   ["night_temperature", "Nacht"],

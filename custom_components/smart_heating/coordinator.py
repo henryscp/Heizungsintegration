@@ -17,6 +17,9 @@ from .const import (
     CONF_PREHEAT_MAX_HOURS, CONF_PRESENCE_TIMEOUT, CONF_ROOM_PRESENCE_SENSORS,
     CONF_UNOCCUPIED_PROFILE, CONF_WINDOW_SENSORS, CONF_AWAY_TEMPERATURE,
     CONF_HOUSEHOLD_PRESENCE,
+    CONF_MASTER_OFF_ENTITY, CONF_MASTER_ON_MEANS_HEATING, CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_CUTOFF,
+    CONF_EXTERNAL_TEMP_INPUT, CONF_EXTERNAL_TEMP_SYNC,
+    CONF_EXTERNAL_TEMP_SOURCE_SELECT,
     CONF_ECO_TEMPERATURE, CONF_NORMAL_TEMPERATURE,
     CONF_NIGHT_TEMPERATURE,
     DEFAULTS, DOMAIN, PROFILES,
@@ -24,7 +27,9 @@ from .const import (
 )
 from .override import Override, active_override, make_override
 from .schedule import next_transition
-from .safety import room_presence_clear, window_blocks_heating
+from .safety import master_off_blocks, outdoor_temperature_blocks, room_presence_clear, window_blocks_heating
+from .w100 import session_targets_room
+from .temperature_sync import prepare_temperature_sync, supports_external_temperature_source
 
 
 class RoomCoordinator(DataUpdateCoordinator):
@@ -43,6 +48,8 @@ class RoomCoordinator(DataUpdateCoordinator):
         self._last_saved_samples = -1
         self._room_unoccupied_since = None
         self._state_listener_cancel = None
+        self.external_temperature_sync_status = "disabled"
+        self._last_source_select_attempt: tuple[str, object] | None = None
 
     def update_state_listeners(self) -> None:
         """Refresh immediately when an assigned sensor or person changes."""
@@ -52,6 +59,8 @@ class RoomCoordinator(DataUpdateCoordinator):
             *self.options.get(CONF_WINDOW_SENSORS, []),
             *self.options.get(CONF_ROOM_PRESENCE_SENSORS, []),
             *self.profiles.values.get(CONF_HOUSEHOLD_PRESENCE, []),
+            *[entity for entity in (self.profiles.values.get(CONF_MASTER_OFF_ENTITY), self.profiles.values.get(CONF_OUTDOOR_SENSOR)) if entity],
+            *[entity for entity in (self.options.get(CONF_EXTERNAL_TEMP_INPUT), self.options.get(CONF_EXTERNAL_TEMP_SOURCE_SELECT)) if entity],
         }
         if self._state_listener_cancel:
             self._state_listener_cancel()
@@ -67,6 +76,23 @@ class RoomCoordinator(DataUpdateCoordinator):
 
     @callback
     def _handle_state_change(self, event) -> None:
+        if event.data.get("entity_id") == self.climate_entity:
+            old_state = event.data.get("old_state")
+            new_state = event.data.get("new_state")
+            old_target = old_state.attributes.get("temperature") if old_state else None
+            new_target = new_state.attributes.get("temperature") if new_state else None
+            if old_target != new_target and self.options[CONF_CONTROL_ENABLED] and self.last_applied is not None:
+                try:
+                    requested_target = float(new_target)
+                except (TypeError, ValueError):
+                    requested_target = None
+                if requested_target is not None and 5 <= requested_target <= 30 and abs(requested_target - self.last_applied) > 0.05:
+                    # The climate state does not expose a reliable human-vs-automation
+                    # source, so retain it as an external thermostat override.
+                    try:
+                        self.set_override(requested_target, "thermostat")
+                    except ValueError:
+                        pass
         self.hass.async_create_task(self.async_request_refresh())
 
     def _room_is_unoccupied(self, now) -> bool:
@@ -146,6 +172,10 @@ class RoomCoordinator(DataUpdateCoordinator):
                 self.learning.warmup_c_per_hour = float(saved.get("warmup_c_per_hour", 1.0))
                 self.learning.residual_c = float(saved.get("residual_c", 0.2))
                 self.learning.samples = int(saved.get("samples", 0))
+                self.learning.warmup_samples = int(saved.get("warmup_samples", 0))
+                self.learning.residual_samples = int(saved.get("residual_samples", 0))
+                self.learning.rejected_samples = int(saved.get("rejected_samples", 0))
+                self._last_saved_samples = self.learning.samples
             self._loaded = True
         sensor = self.hass.states.get(self.sensor_entity)
         climate = self.hass.states.get(self.climate_entity)
@@ -154,34 +184,86 @@ class RoomCoordinator(DataUpdateCoordinator):
             state.state if state is not None else None for state in window_states
         ])
         household_away = self.profiles.household_is_away()
+        master_entity = self.profiles.values.get(CONF_MASTER_OFF_ENTITY)
+        master_state = self.hass.states.get(master_entity) if master_entity else None
+        master_blocked = bool(master_entity) and master_off_blocks(master_state.state if master_state else None, bool(self.profiles.values.get(CONF_MASTER_ON_MEANS_HEATING, False)))
+        outdoor_entity = self.profiles.values.get(CONF_OUTDOOR_SENSOR)
+        outdoor_state = self.hass.states.get(outdoor_entity) if outdoor_entity else None
+        outdoor_blocked = bool(outdoor_entity) and outdoor_temperature_blocks(
+            outdoor_state.state if outdoor_state else None,
+            float(self.profiles.values.get(CONF_OUTDOOR_CUTOFF, 18.0)),
+            outdoor_state.attributes.get("unit_of_measurement") if outdoor_state else None,
+        )
         room_unoccupied = self._room_is_unoccupied(now)
+        override = active_override(self.override, now)
+        self.override = override
+        if household_away:
+            self.override = None
+            override = None
         try:
             current = float(sensor.state) if sensor and sensor.state not in ("unknown", "unavailable") else None
         except (TypeError, ValueError):
             current = None
+        if not self.options.get(CONF_EXTERNAL_TEMP_SYNC, False):
+            self.external_temperature_sync_status = "disabled"
+        elif current is None or not 4 <= current <= 40:
+            self.external_temperature_sync_status = "sensor_unavailable"
+        elif master_blocked or outdoor_blocked:
+            self.external_temperature_sync_status = "safety_paused"
+        else:
+            await self._async_sync_external_temperature(sensor)
         if current is None or not 4 <= current <= 40 or climate is None or climate.state in ("unknown", "unavailable"):
+            self.learning.reset_anchor()
             self.reason = "sensor_or_climate_unavailable"
             if self.options[CONF_CONTROL_ENABLED] and climate is not None and climate.state not in ("unknown", "unavailable"):
                 await self._async_apply_target(climate, self.options[CONF_IDLE_TEMPERATURE])
-            return {"current_temperature": current, "target_temperature": self.target_for_profile(), "demand": False, "reason": self.reason, "profile": self.profile, "override": active_override(self.override, now), "learning": self.learning, "window_blocked": window_blocked, "household_away": household_away, "room_unoccupied": room_unoccupied}
-        if self.options[CONF_LEARNING_ENABLED]:
-            learn(self.learning, current, now, bool((self.data or {}).get("demand", False)))
-            if self.learning.samples >= 5 and self.learning.samples % 5 == 0 and self.learning.samples != self._last_saved_samples:
-                await self.store.async_save({"warmup_c_per_hour": self.learning.warmup_c_per_hour, "residual_c": self.learning.residual_c, "samples": self.learning.samples})
-                self._last_saved_samples = self.learning.samples
+            return {"current_temperature": current, "target_temperature": self.target_for_profile(), "demand": False, "reason": self.reason, "profile": self.profile, "override": active_override(self.override, now), "learning": self.learning, "window_blocked": window_blocked, "household_away": household_away, "room_unoccupied": room_unoccupied, "external_temperature_sync_status": self.external_temperature_sync_status}
+        w100_manual = session_targets_room(
+            self.profiles.temporary_normal, self.entry.entry_id, dt_util.now()
+        )
+        learn(
+            self.learning,
+            current,
+            now,
+            bool((self.data or {}).get("demand", False)),
+            eligible=bool(
+                self.options[CONF_LEARNING_ENABLED]
+                and self.options[CONF_CONTROL_ENABLED]
+                and not window_blocked
+                and not master_blocked
+                and not outdoor_blocked
+                and not household_away
+                and override is None
+                and not w100_manual
+            ),
+        )
+        if self.learning.samples >= 5 and self.learning.samples % 5 == 0 and self.learning.samples != self._last_saved_samples:
+            await self.store.async_save({
+                "warmup_c_per_hour": self.learning.warmup_c_per_hour,
+                "residual_c": self.learning.residual_c,
+                "samples": self.learning.samples,
+                "warmup_samples": self.learning.warmup_samples,
+                "residual_samples": self.learning.residual_samples,
+                "rejected_samples": self.learning.rejected_samples,
+            })
+            self._last_saved_samples = self.learning.samples
         target = self.target_for_profile()
-        override = active_override(self.override, now)
-        self.override = override
         profile = self.profile
         if household_away:
-            self.override = None
-            override = None
             profile = "away"
             target = float(self.profiles.values[CONF_AWAY_TEMPERATURE])
-        if window_blocked:
+        if master_blocked:
+            demand = False
+            predicted = 0.0
+            self.reason = "master_heating_disabled"
+        elif window_blocked:
             demand = False
             predicted = 0.0
             self.reason = "window_open_or_unavailable"
+        elif outdoor_blocked:
+            demand = False
+            predicted = 0.0
+            self.reason = "outdoor_temperature_lock"
         elif household_away:
             demand = current < target - self.options[CONF_HYSTERESIS]
             predicted = 0.0
@@ -216,24 +298,95 @@ class RoomCoordinator(DataUpdateCoordinator):
                         next_target = float(self.profiles.values[f"{next_profile}_temperature"])
                         if next_target > target:
                             seconds_until = (next_at - dt_util.now()).total_seconds()
-                            demand = should_preheat(current, next_target, predicted, self.learning.warmup_c_per_hour, seconds_until, self.options[CONF_PREHEAT_MAX_HOURS])
+                            demand = self.learning.warmup_ready and should_preheat(current, next_target, predicted, self.learning.warmup_c_per_hour, seconds_until, self.options[CONF_PREHEAT_MAX_HOURS])
                             if demand:
                                 self.reason = "preheating_for_schedule"
-        data = {"current_temperature": current, "target_temperature": target, "demand": demand, "reason": self.reason, "profile": profile, "override": override, "learning": self.learning, "predicted_overshoot": predicted, "window_blocked": window_blocked, "household_away": household_away, "room_unoccupied": room_unoccupied}
+        data = {"current_temperature": current, "target_temperature": target, "demand": demand, "reason": self.reason, "profile": profile, "override": override, "learning": self.learning, "predicted_overshoot": predicted, "window_blocked": window_blocked, "household_away": household_away, "room_unoccupied": room_unoccupied, "master_blocked": master_blocked, "outdoor_blocked": outdoor_blocked, "outdoor_temperature": outdoor_state.state if outdoor_state else None, "external_temperature_sync_status": self.external_temperature_sync_status}
         if self.options[CONF_CONTROL_ENABLED]:
             await self._async_apply_target(climate, target if demand else self.options[CONF_IDLE_TEMPERATURE])
         return data
 
+    async def _async_sync_external_temperature(self, sensor) -> None:
+        """Synchronize only to the explicitly selected °C input for this room."""
+        target_entity = self.options.get(CONF_EXTERNAL_TEMP_INPUT)
+        if not target_entity:
+            self.external_temperature_sync_status = "target_not_configured"
+            return
+        target = self.hass.states.get(target_entity)
+        status, value = prepare_temperature_sync(sensor, target)
+        if status not in ("ready", "already_current") or value is None:
+            self.external_temperature_sync_status = status
+            return
+        source_status = await self._async_select_external_temperature_source()
+        if status == "already_current":
+            self.external_temperature_sync_status = f"{source_status}_already_current"
+            return
+        domain = target_entity.split(".", 1)[0]
+        service = "set_value"
+        try:
+            await self.hass.services.async_call(
+                domain,
+                service,
+                {"entity_id": target_entity, "value": value},
+                blocking=True,
+            )
+            self.external_temperature_sync_status = "source_unconfigured_synchronized" if source_status == "unconfigured" else f"{source_status}_synchronized"
+        except Exception:
+            self.external_temperature_sync_status = "write_failed"
+            logging.getLogger(__name__).exception("Failed to synchronize the external temperature for %s", self.entry.title)
+
+    async def _async_select_external_temperature_source(self) -> str:
+        """Set a configured device selector to its supported external mode once per retry window."""
+        entity_id = self.options.get(CONF_EXTERNAL_TEMP_SOURCE_SELECT)
+        if not entity_id:
+            return "unconfigured"
+        state = self.hass.states.get(entity_id)
+        if state is None or state.state in ("unknown", "unavailable"):
+            return "source_select_unavailable"
+        options = state.attributes.get("options", [])
+        if not supports_external_temperature_source(
+            entity_id, options, state.attributes.get("friendly_name", "")
+        ):
+            return "source_option_unsupported"
+        desired = "remote_temperature" if "remote_temperature" in options else "external" if "external" in options else None
+        if desired is None:
+            return "source_option_unsupported"
+        if state.state == desired:
+            self._last_source_select_attempt = None
+            return "source_ready"
+        now = dt_util.utcnow()
+        attempted_entity, attempted_at = self._last_source_select_attempt or (None, None)
+        if attempted_entity == entity_id and attempted_at is not None and (now - attempted_at).total_seconds() < 900:
+            return "source_switch_pending"
+        self._last_source_select_attempt = (entity_id, now)
+        try:
+            await self.hass.services.async_call(
+                "select",
+                "select_option",
+                {"entity_id": entity_id, "option": desired},
+                blocking=True,
+            )
+            return "source_selected"
+        except Exception:
+            logging.getLogger(__name__).exception("Could not select the external temperature source for %s", self.entry.title)
+            return "source_select_failed"
+
     async def _async_apply_target(self, climate, target: float) -> None:
         """Only change the selected climate target; retain its HVAC mode."""
         climate_id = self.climate_entity
+        applied_target = round(float(target), 1)
         current_target = climate.attributes.get("temperature")
         if current_target is not None:
             try:
-                if abs(float(current_target) - target) < 0.05:
+                if abs(float(current_target) - applied_target) < 0.05:
+                    self.last_applied = applied_target
                     return
             except (TypeError, ValueError):
                 pass
-        await self.hass.services.async_call("climate", "set_temperature", {"entity_id": climate_id, "temperature": round(float(target), 1)}, blocking=True)
-        self.last_applied = float(target)
-
+        previous_applied = self.last_applied
+        self.last_applied = applied_target
+        try:
+            await self.hass.services.async_call("climate", "set_temperature", {"entity_id": climate_id, "temperature": applied_target}, blocking=True)
+        except Exception:
+            self.last_applied = previous_applied
+            raise

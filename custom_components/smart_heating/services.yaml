@@ -10,7 +10,7 @@ set_profile:
           options: [schedule, normal, night, comfort, eco, away]
 set_global_settings:
   name: Profiltemperaturen speichern
-  description: Aktualisiert die gemeinsamen Zieltemperaturen der Profile.
+  description: Aktualisiert gemeinsame Zieltemperaturen und globale Heizsperren.
   fields:
     normal_temperature:
       name: Normal
@@ -50,6 +50,29 @@ set_global_settings:
         number:
           min: 5
           max: 30
+          step: 0.5
+          unit_of_measurement: °C
+    master_off_entity:
+      name: Master-Schalter oder Sperre
+      selector:
+        entity:
+          domain: [input_boolean, switch, binary_sensor]
+    master_on_means_heating:
+      name: An bedeutet Heizung freigegeben
+      selector:
+        boolean:
+    outdoor_temperature_sensor:
+      name: Außentemperaturfühler
+      selector:
+        entity:
+          domain: sensor
+          device_class: temperature
+    outdoor_heating_cutoff:
+      name: Außentemperaturgrenze
+      selector:
+        number:
+          min: 5
+          max: 35
           step: 0.5
           unit_of_measurement: °C
 set_household_presence:
@@ -113,7 +136,7 @@ set_override:
       name: Quelle
       selector:
         select:
-          options: [schedule, profile, presence, manual, safety]
+          options: [schedule, profile, presence, thermostat, manual, safety]
     ttl_minutes:
       name: Ablauf in Minuten
       selector:
@@ -131,4 +154,21 @@ clear_override:
       required: true
       selector:
         text:
-
+set_w100_binding:
+  name: W100-Zuordnung speichern
+  description: Verknüpft einen ausgewählten Sollwertausgang mit allen oder bestimmten Räumen.
+  fields:
+    entity_id:
+      name: Sollwertquelle
+      selector:
+        entity:
+          domain:
+            - climate
+            - input_number
+    room_ids:
+      name: Raum-IDs
+      selector:
+        object:
+clear_temporary_normal:
+  name: Zeitweisen Normalwert beenden
+  description: Beendet den W100-Zeitwert und verwendet wieder den gespeicherten Normalwert.

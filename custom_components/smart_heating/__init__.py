@@ -9,6 +9,7 @@ from homeassistant.components import frontend, panel_custom
 from homeassistant.components.http import StaticPathConfig
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.event import async_track_state_change_event
 
 from .const import (
     CONF_AWAY_TEMPERATURE,
@@ -18,6 +19,9 @@ from .const import (
     CONF_HYSTERESIS,
     CONF_IDLE_TEMPERATURE,
     CONF_HOUSEHOLD_PRESENCE,
+    CONF_MASTER_OFF_ENTITY, CONF_MASTER_ON_MEANS_HEATING, CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_CUTOFF,
+    CONF_EXTERNAL_TEMP_INPUT, CONF_EXTERNAL_TEMP_SYNC,
+    CONF_EXTERNAL_TEMP_SOURCE_SELECT,
     CONF_LEARNING_ENABLED,
     CONF_NIGHT_TEMPERATURE,
     CONF_NORMAL_TEMPERATURE,
@@ -34,6 +38,8 @@ from .const import (
 )
 from .coordinator import RoomCoordinator
 from .profiles import GlobalProfiles
+from .w100 import changed_setpoint
+from .temperature_sync import supports_external_temperature_source
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
@@ -121,6 +127,24 @@ async def _async_register_services(hass: HomeAssistant) -> None:
                 coordinator.update_state_listeners()
                 await coordinator.async_request_refresh()
 
+    async def set_w100_binding(call: ServiceCall) -> None:
+        entity_id = call.data.get("entity_id") or None
+        if entity_id and not (entity_id.startswith("climate.") or entity_id.startswith("input_number.")):
+            raise HomeAssistantError("Der W100-Eingang muss ein Climate- oder Zahlenhelfer sein")
+        if entity_id and hass.states.get(entity_id) is None:
+            raise HomeAssistantError("Die ausgewählte Sollwertquelle wurde nicht gefunden")
+        room_ids = call.data.get("room_ids", [])
+        known_rooms = {key for key, value in hass.data[DOMAIN].items() if hasattr(value, "async_request_refresh")}
+        if any(room_id not in known_rooms for room_id in room_ids):
+            raise HomeAssistantError("Die Auswahl enthält einen unbekannten Heizungsraum")
+        await manager().async_set_w100_binding(entity_id, room_ids)
+        _async_update_w100_listener(hass, manager())
+        await refresh_rooms()
+
+    async def clear_temporary_normal(call: ServiceCall) -> None:
+        await manager().async_clear_temporary_normal()
+        await refresh_rooms()
+
     async def set_profile(call: ServiceCall) -> None:
         profile = call.data["profile"]
         if profile not in PROFILE_MODES:
@@ -130,6 +154,26 @@ async def _async_register_services(hass: HomeAssistant) -> None:
 
     async def set_global_settings(call: ServiceCall) -> None:
         values = _validate_numbers(call.data)
+        if CONF_MASTER_ON_MEANS_HEATING in call.data:
+            if not isinstance(call.data[CONF_MASTER_ON_MEANS_HEATING], bool):
+                raise HomeAssistantError("master_on_means_heating must be true or false")
+            values[CONF_MASTER_ON_MEANS_HEATING] = call.data[CONF_MASTER_ON_MEANS_HEATING]
+        for key, domains in ((CONF_MASTER_OFF_ENTITY, ("input_boolean.", "switch.", "binary_sensor.")), (CONF_OUTDOOR_SENSOR, ("sensor.",))):
+            if key in call.data:
+                entity_id = call.data[key] or None
+                if entity_id and not entity_id.startswith(domains):
+                    raise HomeAssistantError(f"{key} has an incompatible entity domain")
+                if entity_id and hass.states.get(entity_id) is None:
+                    raise HomeAssistantError(f"{key} entity was not found")
+                values[key] = entity_id
+        if CONF_OUTDOOR_CUTOFF in call.data:
+            try:
+                cutoff = float(call.data[CONF_OUTDOOR_CUTOFF])
+            except (TypeError, ValueError) as err:
+                raise HomeAssistantError("outdoor_heating_cutoff must be numeric") from err
+            if not 5 <= cutoff <= 35:
+                raise HomeAssistantError("outdoor_heating_cutoff must be between 5 and 35 °C")
+            values[CONF_OUTDOOR_CUTOFF] = cutoff
         await manager().async_update(values)
         await refresh_rooms()
 
@@ -158,11 +202,69 @@ async def _async_register_services(hass: HomeAssistant) -> None:
         for key in (CONF_WINDOW_SENSORS, CONF_ROOM_PRESENCE_SENSORS):
             if key in raw:
                 room_values[key] = _validate_entity_ids(raw[key], "binary_sensor", key)
+        if CONF_EXTERNAL_TEMP_INPUT in raw:
+            entity_id = raw[CONF_EXTERNAL_TEMP_INPUT] or None
+            if entity_id:
+                if not entity_id.startswith(("number.", "input_number.")):
+                    raise HomeAssistantError("Der externe Temperatureingang muss eine Number-Entität sein")
+                state = hass.states.get(entity_id)
+                if state is None:
+                    raise HomeAssistantError("Der ausgewählte Temperatureingang wurde nicht gefunden")
+                unit = state.attributes.get("unit_of_measurement")
+                device_class = state.attributes.get("device_class")
+                is_input_number = entity_id.startswith("input_number.")
+                compatible_class = device_class == "temperature" or (is_input_number and device_class is None)
+                if unit not in ("°C", "C", "℃") or not compatible_class:
+                    raise HomeAssistantError("Der Temperatureingang muss eine kompatible °C-Temperatur-Entität sein")
+            room_values[CONF_EXTERNAL_TEMP_INPUT] = entity_id
+        if CONF_EXTERNAL_TEMP_SYNC in raw:
+            enabled = raw[CONF_EXTERNAL_TEMP_SYNC]
+            if not isinstance(enabled, bool):
+                raise HomeAssistantError("external_temperature_sync_enabled muss true oder false sein")
+            configured_target = room_values.get(
+                CONF_EXTERNAL_TEMP_INPUT,
+                manager().room_settings.get(room_id, {}).get(CONF_EXTERNAL_TEMP_INPUT),
+            )
+            if enabled and not configured_target:
+                raise HomeAssistantError("Wähle zuerst den externen Temperatureingang des Thermostats aus")
+            room_values[CONF_EXTERNAL_TEMP_SYNC] = enabled
+        if CONF_EXTERNAL_TEMP_SOURCE_SELECT in raw:
+            entity_id = raw[CONF_EXTERNAL_TEMP_SOURCE_SELECT] or None
+            if entity_id:
+                if not entity_id.startswith("select."):
+                    raise HomeAssistantError("Die externe Temperaturquelle muss eine Select-Entität sein")
+                state = hass.states.get(entity_id)
+                if state is None:
+                    raise HomeAssistantError("Die ausgewählte Temperaturquellen-Auswahl wurde nicht gefunden")
+                options = state.attributes.get("options", [])
+                if not supports_external_temperature_source(
+                    entity_id, options, state.attributes.get("friendly_name", "")
+                ):
+                    raise HomeAssistantError("Die Auswahl bietet keine erkannte externe Temperaturquelle")
+            room_values[CONF_EXTERNAL_TEMP_SOURCE_SELECT] = entity_id
         if CONF_UNOCCUPIED_PROFILE in raw:
             profile = raw[CONF_UNOCCUPIED_PROFILE]
             if profile not in ("normal", "night", "comfort", "eco", "away"):
                 raise HomeAssistantError("Unknown profile for an unoccupied room")
             room_values[CONF_UNOCCUPIED_PROFILE] = profile
+        previous_room_settings = manager().room_settings.get(room_id, {})
+        disable_temperature_sync = (
+            previous_room_settings.get(CONF_EXTERNAL_TEMP_SYNC, False)
+            and raw.get(CONF_EXTERNAL_TEMP_SYNC) is False
+        )
+        if disable_temperature_sync:
+            source_select = room_values.get(CONF_EXTERNAL_TEMP_SOURCE_SELECT) or previous_room_settings.get(CONF_EXTERNAL_TEMP_SOURCE_SELECT)
+            source_state = hass.states.get(source_select) if source_select else None
+            if source_state and "local_temperature" in source_state.attributes.get("options", []):
+                try:
+                    await hass.services.async_call(
+                        "select",
+                        "select_option",
+                        {"entity_id": source_select, "option": "local_temperature"},
+                        blocking=True,
+                    )
+                except Exception as err:
+                    raise HomeAssistantError("Der Thermostat konnte nicht auf seinen eigenen Temperaturfühler zurückgestellt werden") from err
         await manager().async_update_room(room_id, room_values)
         await refresh_rooms()
 
@@ -193,13 +295,42 @@ async def _async_register_services(hass: HomeAssistant) -> None:
         await target.async_request_refresh()
 
     hass.services.async_register(DOMAIN, "set_profile", set_profile, schema=vol.Schema({vol.Required("profile"): str}))
-    hass.services.async_register(DOMAIN, "set_global_settings", set_global_settings, schema=vol.Schema({vol.Extra: vol.Any(float, int, str, bool)}))
+    hass.services.async_register(DOMAIN, "set_global_settings", set_global_settings, schema=vol.Schema({vol.Extra: vol.Any(float, int, str, bool, None)}))
     hass.services.async_register(DOMAIN, "set_household_presence", set_household_presence, schema=vol.Schema({vol.Required("entity_ids"): [str]}))
     hass.services.async_register(DOMAIN, "set_room_settings", set_room_settings, schema=vol.Schema({vol.Required("room_id"): str, vol.Required("settings_json"): str}))
     hass.services.async_register(DOMAIN, "set_room_schedule", set_room_schedule, schema=vol.Schema({vol.Required("room_id"): str, vol.Required("schedule_json"): str}))
     hass.services.async_register(DOMAIN, "set_override", set_override)
     hass.services.async_register(DOMAIN, "clear_override", clear_override)
+    hass.services.async_register(DOMAIN, "set_w100_binding", set_w100_binding, schema=vol.Schema({
+        vol.Optional("entity_id"): str,
+        vol.Optional("room_ids", default=[]): [str],
+    }))
+    hass.services.async_register(DOMAIN, "clear_temporary_normal", clear_temporary_normal)
     domain_data["services_registered"] = True
+
+
+def _async_update_w100_listener(hass: HomeAssistant, profiles: GlobalProfiles) -> None:
+    """Listen only to the explicitly selected W100 setpoint source."""
+    domain_data = hass.data[DOMAIN]
+    cancel = domain_data.pop("w100_listener_cancel", None)
+    if cancel:
+        cancel()
+    entity_id = profiles.values.get("w100_entity")
+    if not entity_id:
+        return
+
+    async def handle_w100_change(event) -> None:
+        old_state = event.data.get("old_state")
+        new_state = event.data.get("new_state")
+        temperature = changed_setpoint(entity_id, old_state, new_state)
+        if temperature is None:
+            return
+        if await profiles.async_apply_w100_setpoint(entity_id, temperature):
+            for room in tuple(hass.data[DOMAIN].values()):
+                if hasattr(room, "async_request_refresh"):
+                    await room.async_request_refresh()
+
+    domain_data["w100_listener_cancel"] = async_track_state_change_event(hass, [entity_id], handle_w100_change)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEntry) -> bool:
@@ -248,6 +379,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEnt
     domain_data[entry.entry_id] = coordinator
     await _async_register_panel(hass)
     await _async_register_services(hass)
+    _async_update_w100_listener(hass, profiles)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 
@@ -261,7 +393,9 @@ async def async_unload_entry(hass: HomeAssistant, entry: config_entries.ConfigEn
         coordinator.remove_state_listeners()
     hass.data[DOMAIN].pop(entry.entry_id, None)
     if not any(hasattr(value, "async_request_refresh") for value in hass.data[DOMAIN].values()):
+        cancel = hass.data[DOMAIN].pop("w100_listener_cancel", None)
+        if cancel:
+            cancel()
         frontend.async_remove_panel(hass, "smart-heating", warn_if_unknown=False)
         hass.data[DOMAIN]["panel_registered"] = False
     return True
-

@@ -4,6 +4,7 @@ import logging
 
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from .const import (
     CONF_AWAY_TEMPERATURE,
@@ -14,6 +15,13 @@ from .const import (
     CONF_IDLE_TEMPERATURE,
     CONF_LEARNING_ENABLED,
     CONF_HOUSEHOLD_PRESENCE,
+    CONF_MASTER_OFF_ENTITY,
+    CONF_MASTER_ON_MEANS_HEATING,
+    CONF_OUTDOOR_SENSOR,
+    CONF_OUTDOOR_CUTOFF,
+    CONF_EXTERNAL_TEMP_INPUT,
+    CONF_EXTERNAL_TEMP_SYNC,
+    CONF_EXTERNAL_TEMP_SOURCE_SELECT,
     CONF_NIGHT_TEMPERATURE,
     CONF_NORMAL_TEMPERATURE,
     CONF_OVERRIDE_TTL,
@@ -31,6 +39,7 @@ from .const import (
 )
 from .schedule import default_schedule, profile_at, validate_schedule
 from .safety import household_is_away
+from .w100 import make_temporary_session, session_targets_room
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -45,6 +54,7 @@ class GlobalProfiles:
         self.values[CONF_PROFILE] = PROFILE_SCHEDULE
         self.room_settings: dict[str, dict] = {}
         self.schedules: dict[str, dict] = {}
+        self.temporary_normal: dict | None = None
         self.loaded_from_store = False
 
     async def async_load(self) -> None:
@@ -54,6 +64,7 @@ class GlobalProfiles:
             self.values.update(stored.get("values", stored))
             self.room_settings = stored.get("room_settings", {})
             self.schedules = stored.get("schedules", {})
+            self.temporary_normal = stored.get("temporary_normal")
             valid_schedules = {}
             for room_id, schedule in self.schedules.items():
                 try:
@@ -74,6 +85,13 @@ class GlobalProfiles:
         ):
             if key in values:
                 self.values[key] = float(values[key])
+        for key in (CONF_MASTER_OFF_ENTITY, CONF_OUTDOOR_SENSOR):
+            if key in values:
+                self.values[key] = values[key] or None
+        if CONF_MASTER_ON_MEANS_HEATING in values:
+            self.values[CONF_MASTER_ON_MEANS_HEATING] = bool(values[CONF_MASTER_ON_MEANS_HEATING])
+        if CONF_OUTDOOR_CUTOFF in values:
+            self.values[CONF_OUTDOOR_CUTOFF] = float(values[CONF_OUTDOOR_CUTOFF])
         if values:
             self.loaded_from_store = True
         await self._async_save()
@@ -84,11 +102,47 @@ class GlobalProfiles:
             CONF_OVERSHOOT_LIMIT, CONF_PREHEAT_MAX_HOURS, CONF_OVERRIDE_TTL,
             CONF_LEARNING_ENABLED, CONF_PRESENCE_TIMEOUT, CONF_UNOCCUPIED_PROFILE,
             CONF_WINDOW_SENSORS, CONF_ROOM_PRESENCE_SENSORS,
+            CONF_NORMAL_TEMPERATURE,
+            CONF_EXTERNAL_TEMP_INPUT, CONF_EXTERNAL_TEMP_SYNC, CONF_EXTERNAL_TEMP_SOURCE_SELECT,
         }
         current = dict(self.room_settings.get(room_id, {}))
         current.update({key: value for key, value in values.items() if key in allowed})
         self.room_settings[room_id] = current
         self.loaded_from_store = True
+        await self._async_save()
+
+    async def async_set_w100_binding(self, entity_id: str | None, room_ids: list[str] | None) -> None:
+        """Store the selected W100 setpoint source and the rooms it may update."""
+        new_room_ids = list(dict.fromkeys(room_ids or [])) if entity_id else []
+        if entity_id != self.values.get("w100_entity") or new_room_ids != self.values.get("w100_room_ids", []):
+            self.temporary_normal = None
+        self.values["w100_entity"] = entity_id or None
+        self.values["w100_room_ids"] = new_room_ids
+        self.loaded_from_store = True
+        await self._async_save()
+
+    async def async_apply_w100_setpoint(self, entity_id: str, temperature: float) -> bool:
+        """Temporarily apply a W100 value to Normal without overwriting its base value."""
+        if entity_id != self.values.get("w100_entity") or not 5 <= temperature <= 30:
+            return False
+        now = dt_util.now()
+        session = make_temporary_session(
+            self.temporary_normal,
+            entity_id,
+            self.values.get("w100_room_ids", []),
+            temperature,
+            now,
+        )
+        if session is None:
+            return False
+        self.temporary_normal = session
+        self.loaded_from_store = True
+        await self._async_save()
+        return True
+
+    async def async_clear_temporary_normal(self) -> None:
+        """End a temporary W100 Normal change; the unchanged base value reappears."""
+        self.temporary_normal = None
         await self._async_save()
 
     async def async_set_household_presence(self, entity_ids: list[str]) -> None:
@@ -115,6 +169,7 @@ class GlobalProfiles:
             "values": self.values,
             "room_settings": self.room_settings,
             "schedules": self.schedules,
+            "temporary_normal": self.temporary_normal,
         })
 
     async def async_set_profile(self, profile: str) -> None:
@@ -143,5 +198,13 @@ class GlobalProfiles:
             "eco": CONF_ECO_TEMPERATURE,
             "away": CONF_AWAY_TEMPERATURE,
         }[profile]
-        return float(self.values[key])
-
+        room_value = self.room_settings.get(room_id, {}).get(key)
+        target = float(room_value if room_value is not None else self.values[key])
+        if profile == "normal" and session_targets_room(self.temporary_normal, room_id, now):
+            try:
+                temporary_temperature = float(self.temporary_normal["temperature"])
+            except (KeyError, TypeError, ValueError):
+                temporary_temperature = target
+            if 5 <= temporary_temperature <= 30:
+                target = temporary_temperature
+        return target
