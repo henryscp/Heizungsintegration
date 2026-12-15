@@ -10,7 +10,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.storage import Store
 
-from .algorithm import LearningState, decide, learn, should_preheat
+from .algorithm import LearningState, actuator_target, decide, learn, should_preheat
 from .const import (
     CONF_CLIMATE_ENTITY, CONF_COMFORT_TEMPERATURE, CONF_CONTROL_ENABLED,
     CONF_HYSTERESIS, CONF_IDLE_TEMPERATURE, CONF_LEARNING_ENABLED,
@@ -310,7 +310,16 @@ class RoomCoordinator(DataUpdateCoordinator):
                                 self.reason = "preheating_for_schedule"
         data = {"current_temperature": current, "target_temperature": target, "demand": demand, "reason": self.reason, "profile": profile, "override": override, "learning": self.learning, "predicted_overshoot": predicted, "window_blocked": window_blocked, "household_away": household_away, "room_unoccupied": room_unoccupied, "master_blocked": master_blocked, "outdoor_blocked": outdoor_blocked, "outdoor_temperature": outdoor_state.state if outdoor_state else None, "external_temperature_sync_status": self.external_temperature_sync_status, "w100_manual": w100_manual}
         if self.options[CONF_CONTROL_ENABLED]:
-            await self._async_apply_target(climate, target if demand else self.options[CONF_IDLE_TEMPERATURE])
+            applied_target = actuator_target(
+                target,
+                demand,
+                self.options[CONF_IDLE_TEMPERATURE],
+                manual_override=override is not None or w100_manual,
+                safety_blocked=master_blocked or window_blocked or outdoor_blocked or household_away,
+                thermostat_off=climate.state == "off",
+            )
+            if applied_target is not None:
+                await self._async_apply_target(climate, applied_target)
         return data
 
     async def _async_sync_external_temperature(self, sensor) -> None:
@@ -412,4 +421,5 @@ class RoomCoordinator(DataUpdateCoordinator):
         except Exception:
             self.last_applied = previous_applied
             raise
+
 

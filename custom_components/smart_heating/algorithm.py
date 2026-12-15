@@ -47,6 +47,23 @@ class Decision:
     predicted_overshoot: float
 
 
+def actuator_target(
+    target: float,
+    demand: bool,
+    idle_temperature: float,
+    *,
+    manual_override: bool = False,
+    safety_blocked: bool = False,
+    thermostat_off: bool = False,
+) -> float | None:
+    """Choose a thermostat target without clobbering user intent or waking it from off."""
+    if thermostat_off:
+        return None
+    if manual_override and not safety_blocked:
+        return target
+    return target if demand else idle_temperature
+
+
 def decide(
     current: float,
     target: float,
@@ -146,3 +163,4 @@ def _quality(samples: int) -> str:
     if samples < 10:
         return "developing"
     return "many_observations"
+

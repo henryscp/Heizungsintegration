@@ -10,10 +10,18 @@ _spec = spec_from_file_location("heating_algorithm", Path(__file__).parents[1] /
 _algorithm = module_from_spec(_spec)
 sys.modules[_spec.name] = _algorithm
 _spec.loader.exec_module(_algorithm)
-LearningState, decide, learn, should_preheat = _algorithm.LearningState, _algorithm.decide, _algorithm.learn, _algorithm.should_preheat
+LearningState, actuator_target, decide, learn, should_preheat = _algorithm.LearningState, _algorithm.actuator_target, _algorithm.decide, _algorithm.learn, _algorithm.should_preheat
 
 
 class AlgorithmTests(unittest.TestCase):
+    def test_idle_uses_safe_temperature_unless_a_manual_target_is_active(self):
+        self.assertEqual(17.0, actuator_target(21.0, False, 17.0))
+        self.assertEqual(21.0, actuator_target(21.0, False, 17.0, manual_override=True))
+        self.assertEqual(17.0, actuator_target(21.0, False, 17.0, manual_override=True, safety_blocked=True))
+
+    def test_explicit_thermostat_off_is_never_overwritten(self):
+        self.assertIsNone(actuator_target(21.0, True, 17.0, thermostat_off=True))
+
     def test_demand_starts_below_hysteresis_band(self):
         result = decide(18.0, 20.0, 0.3, LearningState(residual_c=0), 1.0)
         self.assertTrue(result.demand)
@@ -79,3 +87,4 @@ class AlgorithmTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
