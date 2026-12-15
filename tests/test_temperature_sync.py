@@ -69,9 +69,10 @@ class TemperatureSyncTests(unittest.TestCase):
             "select.room_temperature_source", ["internal", "external"], "Temperature source"
         ))
         self.assertFalse(temperature_sync.supports_external_temperature_source(
-            "select.aqara_w100_sensor", ["internal", "external"], "Aqara W100 Sensor"
+            "select.test_w100_sensor", ["internal", "external"], "W100 Sensor"
         ))
 
 
 if __name__ == "__main__":
     unittest.main()
+

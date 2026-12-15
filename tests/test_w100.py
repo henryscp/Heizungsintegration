@@ -101,8 +101,8 @@ class W100Tests(unittest.TestCase):
         new_setpoint = SimpleNamespace(state="20", attributes={"temperature": 20.5, "current_temperature": 19.5})
         self.assertIsNone(w100.changed_setpoint("climate.test_w100", old, new_sensor_noise))
         self.assertEqual(20.5, w100.changed_setpoint("climate.test_w100", old, new_setpoint))
-        self.assertEqual(21.0, w100.changed_setpoint("input_number.heizung_temp_normal", old, SimpleNamespace(state="21", attributes={})))
-        self.assertIsNone(w100.changed_setpoint("input_number.heizung_temp_normal", old, SimpleNamespace(state="unknown", attributes={})))
+        self.assertEqual(21.0, w100.changed_setpoint("input_number.test_heating_target", old, SimpleNamespace(state="21", attributes={})))
+        self.assertIsNone(w100.changed_setpoint("input_number.test_heating_target", old, SimpleNamespace(state="unknown", attributes={})))
 
 
 if __name__ == "__main__":
