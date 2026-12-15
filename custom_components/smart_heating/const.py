@@ -27,7 +27,6 @@ CONF_PRESENCE_TIMEOUT = "presence_timeout_minutes"
 CONF_UNOCCUPIED_PROFILE = "unoccupied_profile"
 CONF_HOUSEHOLD_PRESENCE = "household_presence_entities"
 CONF_MASTER_OFF_ENTITY = "master_off_entity"
-CONF_MASTER_ON_MEANS_HEATING = "master_on_means_heating"
 CONF_OUTDOOR_SENSOR = "outdoor_temperature_sensor"
 CONF_OUTDOOR_CUTOFF = "outdoor_heating_cutoff"
 CONF_EXTERNAL_TEMP_INPUT = "external_temperature_input_entity"
@@ -52,9 +51,10 @@ DEFAULTS = {
     CONF_ROOM_PRESENCE_SENSORS: [],
     CONF_HOUSEHOLD_PRESENCE: [],
     CONF_MASTER_OFF_ENTITY: None,
-    CONF_MASTER_ON_MEANS_HEATING: False,
     CONF_OUTDOOR_SENSOR: None,
     CONF_OUTDOOR_CUTOFF: 18.0,
+    "w100_max_duration_minutes": 120,
+    "w100_reset_time": "03:30",
     CONF_EXTERNAL_TEMP_INPUT: None,
     CONF_EXTERNAL_TEMP_SYNC: False,
     CONF_OVERSHOOT_LIMIT: 1.0,

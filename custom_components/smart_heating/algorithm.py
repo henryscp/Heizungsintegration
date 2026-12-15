@@ -49,19 +49,16 @@ class Decision:
 
 def actuator_target(
     target: float,
-    demand: bool,
     idle_temperature: float,
     *,
-    manual_override: bool = False,
     safety_blocked: bool = False,
+    master_blocked: bool = False,
     thermostat_off: bool = False,
 ) -> float | None:
-    """Choose a thermostat target without clobbering user intent or waking it from off."""
-    if thermostat_off:
+    """Keep the room target visible unless a safety block or master shutdown applies."""
+    if master_blocked or thermostat_off:
         return None
-    if manual_override and not safety_blocked:
-        return target
-    return target if demand else idle_temperature
+    return idle_temperature if safety_blocked else target
 
 
 def decide(

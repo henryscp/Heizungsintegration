@@ -16,7 +16,6 @@ from .const import (
     CONF_LEARNING_ENABLED,
     CONF_HOUSEHOLD_PRESENCE,
     CONF_MASTER_OFF_ENTITY,
-    CONF_MASTER_ON_MEANS_HEATING,
     CONF_OUTDOOR_SENSOR,
     CONF_OUTDOOR_CUTOFF,
     CONF_EXTERNAL_TEMP_INPUT,
@@ -90,10 +89,12 @@ class GlobalProfiles:
         for key in (CONF_MASTER_OFF_ENTITY, CONF_OUTDOOR_SENSOR):
             if key in values:
                 self.values[key] = values[key] or None
-        if CONF_MASTER_ON_MEANS_HEATING in values:
-            self.values[CONF_MASTER_ON_MEANS_HEATING] = bool(values[CONF_MASTER_ON_MEANS_HEATING])
         if CONF_OUTDOOR_CUTOFF in values:
             self.values[CONF_OUTDOOR_CUTOFF] = float(values[CONF_OUTDOOR_CUTOFF])
+        if "w100_max_duration_minutes" in values:
+            self.values["w100_max_duration_minutes"] = int(values["w100_max_duration_minutes"])
+        if "w100_reset_time" in values:
+            self.values["w100_reset_time"] = values["w100_reset_time"]
         if values:
             self.loaded_from_store = True
         await self._async_save()
@@ -156,6 +157,8 @@ class GlobalProfiles:
             self.values.get("w100_room_ids", []),
             temperature,
             now,
+            self.values.get("w100_max_duration_minutes", 120),
+            self.values.get("w100_reset_time", "03:30"),
         )
         if session is None:
             return False
@@ -205,7 +208,9 @@ class GlobalProfiles:
             return False
         now = dt_util.now()
         session = make_temporary_session(
-            self.temporary_room_normals.get(room_id), entity_id, [room_id], temperature, now
+            self.temporary_room_normals.get(room_id), entity_id, [room_id], temperature, now,
+            self.values.get("w100_max_duration_minutes", 120),
+            self.values.get("w100_reset_time", "03:30"),
         )
         if session is None:
             return False
@@ -289,4 +294,5 @@ class GlobalProfiles:
             self.temporary_room_normals,
             self.temporary_normal,
         )
+
 
