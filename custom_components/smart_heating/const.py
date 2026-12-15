@@ -33,6 +33,9 @@ CONF_EXTERNAL_TEMP_INPUT = "external_temperature_input_entity"
 CONF_EXTERNAL_TEMP_SYNC = "external_temperature_sync_enabled"
 CONF_EXTERNAL_TEMP_SOURCE_SELECT = "external_temperature_source_select_entity"
 CONF_W100_SETPOINT_ENTITY = "w100_setpoint_entity"
+CONF_EXTERNAL_HEATING_REQUEST = "external_heating_request_entity"
+CONF_EXTERNAL_HEATING_TARGET = "external_heating_target_entity"
+CONF_VALVE_PROTECTION_ENABLED = "valve_protection_enabled"
 DEFAULTS = {
     CONF_CONTROL_ENABLED: False,
     CONF_OFFICE_PILOT: False,
@@ -59,6 +62,7 @@ DEFAULTS = {
     CONF_EXTERNAL_TEMP_SYNC: False,
     CONF_OVERSHOOT_LIMIT: 1.0,
     CONF_LEARNING_ENABLED: True,
+    CONF_VALVE_PROTECTION_ENABLED: False,
 }
 UPDATE_INTERVAL = timedelta(seconds=30)
 PROFILE_NORMAL = "normal"
@@ -70,4 +74,3 @@ PROFILE_SCHEDULE = "schedule"
 PROFILES = (PROFILE_NORMAL, PROFILE_NIGHT, PROFILE_COMFORT, PROFILE_ECO, PROFILE_AWAY)
 PROFILE_MODES = (PROFILE_SCHEDULE, *PROFILES)
 OVERRIDE_PRIORITIES = {"schedule": 10, "profile": 20, "presence": 30, "thermostat": 40, "manual": 50, "safety": 100}
-

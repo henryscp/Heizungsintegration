@@ -21,6 +21,7 @@ from .const import (
     CONF_MASTER_OFF_ENTITY, CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_CUTOFF,
     CONF_EXTERNAL_TEMP_INPUT, CONF_EXTERNAL_TEMP_SYNC,
     CONF_EXTERNAL_TEMP_SOURCE_SELECT,
+    CONF_EXTERNAL_HEATING_REQUEST, CONF_EXTERNAL_HEATING_TARGET,
     CONF_ECO_TEMPERATURE, CONF_NORMAL_TEMPERATURE,
     CONF_NIGHT_TEMPERATURE,
     DEFAULTS, DOMAIN, PROFILES,
@@ -31,6 +32,7 @@ from .schedule import next_transition
 from .safety import master_off_blocks, outdoor_temperature_blocks, room_presence_clear, window_blocks_heating
 from .w100 import session_targets_room
 from .temperature_sync import prepare_temperature_sync, supports_external_temperature_source
+from .external_request import active_external_target
 
 
 class RoomCoordinator(DataUpdateCoordinator):
@@ -51,6 +53,7 @@ class RoomCoordinator(DataUpdateCoordinator):
         self._state_listener_cancel = None
         self.external_temperature_sync_status = "disabled"
         self._last_source_select_attempt: tuple[str, object] | None = None
+        self.valve_protection_active = False
 
     def update_state_listeners(self) -> None:
         """Refresh immediately when an assigned sensor or person changes."""
@@ -62,6 +65,7 @@ class RoomCoordinator(DataUpdateCoordinator):
             *self.profiles.values.get(CONF_HOUSEHOLD_PRESENCE, []),
             *[entity for entity in (self.profiles.values.get(CONF_MASTER_OFF_ENTITY), self.profiles.values.get(CONF_OUTDOOR_SENSOR)) if entity],
             *[entity for entity in (self.options.get(CONF_EXTERNAL_TEMP_INPUT), self.options.get(CONF_EXTERNAL_TEMP_SOURCE_SELECT)) if entity],
+            *[entity for entity in (self.options.get(CONF_EXTERNAL_HEATING_REQUEST), self.options.get(CONF_EXTERNAL_HEATING_TARGET)) if entity],
         }
         if self._state_listener_cancel:
             self._state_listener_cancel()
@@ -82,7 +86,7 @@ class RoomCoordinator(DataUpdateCoordinator):
             new_state = event.data.get("new_state")
             old_target = old_state.attributes.get("temperature") if old_state else None
             new_target = new_state.attributes.get("temperature") if new_state else None
-            if old_target != new_target and self.options[CONF_CONTROL_ENABLED] and self.last_applied is not None:
+            if old_target != new_target and not self.valve_protection_active and self.options[CONF_CONTROL_ENABLED] and self.last_applied is not None:
                 try:
                     requested_target = float(new_target)
                 except (TypeError, ValueError):
@@ -233,6 +237,25 @@ class RoomCoordinator(DataUpdateCoordinator):
         ) or session_targets_room(
             self.profiles.temporary_normal, self.entry.entry_id, dt_util.now()
         )
+        external_request_entity = self.options.get(CONF_EXTERNAL_HEATING_REQUEST)
+        external_target_entity = self.options.get(CONF_EXTERNAL_HEATING_TARGET)
+        external_request_state = self.hass.states.get(external_request_entity) if external_request_entity else None
+        external_target_state = self.hass.states.get(external_target_entity) if external_target_entity else None
+        external_target = active_external_target(
+            external_request_state.state if external_request_state else None,
+            external_target_state.state if external_target_state else None,
+            external_target_state.attributes.get("unit_of_measurement") if external_target_state else None,
+        )
+        external_request_status = "not_configured"
+        if external_request_entity and external_target_entity:
+            if external_request_state is None or external_request_state.state in ("unknown", "unavailable"):
+                external_request_status = "signal_unavailable"
+            elif external_request_state.state != "on":
+                external_request_status = "inactive"
+            elif external_target is None:
+                external_request_status = "target_unavailable_or_invalid"
+            else:
+                external_request_status = "active"
         learn(
             self.learning,
             current,
@@ -241,6 +264,7 @@ class RoomCoordinator(DataUpdateCoordinator):
             eligible=bool(
                 self.options[CONF_LEARNING_ENABLED]
                 and self.options[CONF_CONTROL_ENABLED]
+                and not self.valve_protection_active
                 and not window_blocked
                 and not master_blocked
                 and not outdoor_blocked
@@ -289,6 +313,11 @@ class RoomCoordinator(DataUpdateCoordinator):
             self.reason = "override_w100"
             demand = current < target - self.options[CONF_HYSTERESIS]
             predicted = 0.0
+        elif external_target is not None:
+            target = external_target
+            self.reason = "external_heating_request"
+            demand = current < target - self.options[CONF_HYSTERESIS]
+            predicted = 0.0
         else:
             if room_unoccupied and self.profiles.profile == "schedule":
                 profile = self.options[CONF_UNOCCUPIED_PROFILE]
@@ -317,7 +346,7 @@ class RoomCoordinator(DataUpdateCoordinator):
                             demand = self.learning.warmup_ready and should_preheat(current, next_target, predicted, self.learning.warmup_c_per_hour, seconds_until, self.options[CONF_PREHEAT_MAX_HOURS])
                             if demand:
                                 self.reason = "preheating_for_schedule"
-        data = {"current_temperature": current, "target_temperature": target, "demand": demand, "reason": self.reason, "profile": profile, "override": override, "learning": self.learning, "predicted_overshoot": predicted, "window_blocked": window_blocked, "household_away": household_away, "room_unoccupied": room_unoccupied, "master_blocked": master_blocked, "outdoor_blocked": outdoor_blocked, "outdoor_temperature": outdoor_state.state if outdoor_state else None, "external_temperature_sync_status": self.external_temperature_sync_status, "w100_manual": w100_manual}
+        data = {"current_temperature": current, "target_temperature": target, "demand": demand, "reason": self.reason, "profile": profile, "override": override, "learning": self.learning, "predicted_overshoot": predicted, "window_blocked": window_blocked, "household_away": household_away, "room_unoccupied": room_unoccupied, "master_blocked": master_blocked, "outdoor_blocked": outdoor_blocked, "outdoor_temperature": outdoor_state.state if outdoor_state else None, "external_temperature_sync_status": self.external_temperature_sync_status, "w100_manual": w100_manual, "external_heating_request_status": external_request_status, "external_heating_request_active": external_request_status == "active", "external_heating_target": external_target}
         if self.options[CONF_CONTROL_ENABLED]:
             applied_target = actuator_target(
                 target,
@@ -412,6 +441,8 @@ class RoomCoordinator(DataUpdateCoordinator):
 
     async def _async_apply_target(self, climate, target: float) -> None:
         """Only change the selected climate target; retain its HVAC mode."""
+        if self.valve_protection_active:
+            return
         climate_id = self.climate_entity
         applied_target = round(float(target), 1)
         current_target = climate.attributes.get("temperature")
@@ -429,5 +460,4 @@ class RoomCoordinator(DataUpdateCoordinator):
         except Exception:
             self.last_applied = previous_applied
             raise
-
 

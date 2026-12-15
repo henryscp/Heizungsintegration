@@ -2,61 +2,74 @@
   "config": {
     "step": {
       "user": {
-        "title": "Smart Heating Control",
-        "description": "Wähle die Geräte und Sensoren dieses Raums aus. Der erste Raum ist automatisch als Pilotraum markiert. Zentrale Heizsperren werden dort einmal für alle Räume eingestellt.",
+        "title": "Raumgeräte einrichten",
+        "description": "Ordne diesem Raum seine Temperatur-, Thermostat- und Sensorsignale zu. Globale Heizsperren findest du auf der Heizungsseite.",
         "data": {
-          "room_name": "Room name",
-          "room_sensor": "External room temperature sensor",
-          "climate_entity": "Thermostat",
-          "external_temperature_input_entity": "Write target for room temperature in thermostat (optional)",
-          "w100_setpoint_entity": "Aqara-W100-Sollwert für diesen Raum (optional; dieselbe Quelle kann mehreren Räumen zugeordnet werden)",
-          "window_sensors": "Window contacts in this room (optional)",
-          "room_presence_sensors": "Presence sensors in this room (optional)",
-          "household_presence_entities": "People for household presence detection (office pilot)",
-          "master_off_entity": "Heizung-Hauptschalter: An = freigegeben, Aus = aus (alle Räume)",
-          "outdoor_temperature_sensor": "Zentraler Außentemperaturfühler (alle Räume)",
-          "outdoor_heating_cutoff": "Heizsperre ab Außentemperatur (°C)"
+          "room_name": "Raumname",
+          "room_sensor": "Raumtemperaturfühler",
+          "climate_entity": "Thermostat des Raums",
+          "external_temperature_input_entity": "Temperatureingang am Thermostat (optional)",
+          "window_sensors": "Fensterkontakte in diesem Raum (optional)",
+          "room_presence_sensors": "Präsenzsensoren in diesem Raum (optional)",
+          "external_heating_request_entity": "Externes Heizsignal (optional)",
+          "external_heating_target_entity": "Zieltemperatur bei aktivem Heizsignal (optional)",
+          "w100_setpoint_entity": "Aqara-W100-Sollwertquelle für diesen Raum (optional)",
+          "household_presence_entities": "Personen für die hausweite Abwesenheitserkennung"
         },
         "data_description": {
-          "w100_setpoint_entity": "Änderungen an diesem Sollwert setzen das aktuelle Ziel aller zugeordneten Räume bis zur eingestellten Höchstdauer oder zum täglichen Reset."
+          "room_sensor": "Dieser Fühler bestimmt die Ist-Temperatur, die Smart Heating für diesen Raum auswertet.",
+          "external_temperature_input_entity": "Wenn du einen kompatiblen Temperatureingang auswählst, überträgt Smart Heating den Raumfühler dorthin.",
+          "window_sensors": "Ein offener oder nicht verfügbarer Kontakt sperrt die Heizanforderung dieses Raums.",
+          "room_presence_sensors": "Wenn alle ausgewählten Sensoren lange genug inaktiv sind, gilt das Profil für einen unbelegten Raum.",
+          "external_heating_request_entity": "Wähle ein Binary-Sensor- oder input_boolean-Signal. Die externe Automation muss es nach Ende der Anforderung wieder ausschalten.",
+          "external_heating_target_entity": "Zusammen mit dem Heizsignal übernimmt Smart Heating einen gültigen Wert von 5 bis 30 °C als Raumziel. Bei ausgeschaltetem Signal gilt wieder Zeitplan oder Profil. Sicherheits-Sperren, Abwesenheit und manuelle/W100-Ziele haben Vorrang.",
+          "w100_setpoint_entity": "Änderungen an diesem Sollwert setzen das aktuelle Ziel dieses Raums bis zur Höchstdauer oder zum täglichen Reset. Dieselbe W100-Quelle kann mehreren Räumen zugeordnet werden."
         }
       }
     },
     "error": {
-      "sensor_must_be_temperature_sensor": "Choose a separate room temperature sensor.",
-      "w100_entity_not_found": "The selected W100 setpoint entity is not available.",
-      "external_temperature_input_not_found": "The selected thermostat temperature input is not available.",
-      "external_temperature_input_invalid": "Choose a temperature input in °C.",
-      "external_temperature_source_requires_input": "Select an external temperature input before selecting a source control.",
-      "external_temperature_source_invalid": "Choose a selector that offers an external temperature source.",
-      "external_temperature_source_restore_failed": "The thermostat source cannot be safely reset. Select local_temperature on the thermostat first, then save the device mapping again."
+      "sensor_must_be_temperature_sensor": "Wähle einen separaten Raumtemperaturfühler.",
+      "w100_entity_not_found": "Die ausgewählte W100-Sollwertquelle ist nicht verfügbar.",
+      "external_temperature_input_not_found": "Der ausgewählte Thermostateingang ist nicht verfügbar.",
+      "external_temperature_input_invalid": "Wähle einen Temperatureingang in °C.",
+      "external_temperature_source_requires_input": "Wähle zuerst einen externen Temperatureingang am Thermostat.",
+      "external_temperature_source_invalid": "Die Thermostat-Quellenauswahl unterstützt keinen externen Temperaturfühler.",
+      "external_temperature_source_restore_failed": "Die Thermostat-Quellenauswahl lässt sich nicht sicher zurücksetzen. Wähle am Thermostat zuerst local_temperature und speichere die Raumgeräte danach erneut.",
+      "external_heating_pair_required": "Wähle sowohl ein externes Heizsignal als auch eine Zieltemperatur aus.",
+      "external_heating_request_invalid": "Das externe Heizsignal muss ein Binary-Sensor oder input_boolean sein.",
+      "external_heating_request_not_found": "Das ausgewählte externe Heizsignal ist nicht verfügbar.",
+      "external_heating_target_not_found": "Die ausgewählte externe Zieltemperatur ist nicht verfügbar.",
+      "external_heating_target_invalid": "Die externe Zieltemperatur muss eine kompatible Temperatur-Entity in °C sein."
     },
     "abort": {
-      "already_configured": "A room controller already exists for this thermostat."
+      "already_configured": "Für dieses Thermostat gibt es bereits einen Raumregler."
     }
   },
   "options": {
     "step": {
       "init": {
-        "title": "Room devices",
-        "description": "Ordne Raumfühler, Thermostat, Fensterkontakte, Präsenzsensoren und optional den W100 zu. Der Raumfühler wird mit dem Thermostateingang synchronisiert. Die zentrale Heizsperre wird nur im Pilotraum für alle Räume eingestellt; ein W100 kann mehrere zugeordnete Räume gemeinsam steuern.",
+        "title": "Raumgeräte",
+        "description": "Ordne dem Raum seine Geräte und Sensoren zu. Ein externes Heizsignal kann ein Automationsziel vorübergehend aktivieren; Smart Heating steuert weiterhin allein das Raumziel und Thermostat.",
         "data": {
-          "room_name": "Room name",
-          "room_sensor": "External room temperature sensor",
-          "climate_entity": "Thermostat",
-          "external_temperature_input_entity": "Write target for room temperature in thermostat (optional)",
-          "w100_setpoint_entity": "Aqara-W100-Sollwert für diesen Raum (optional; dieselbe Quelle kann mehreren Räumen zugeordnet werden)",
-          "window_sensors": "Window contacts in this room (optional)",
-          "room_presence_sensors": "Presence sensors in this room (optional)",
-          "household_presence_entities": "People for household presence detection (office pilot)",
-          "master_off_entity": "Heizung-Hauptschalter: An = freigegeben, Aus = aus (alle Räume)",
-          "outdoor_temperature_sensor": "Zentraler Außentemperaturfühler (alle Räume)",
-          "outdoor_heating_cutoff": "Heizsperre ab Außentemperatur (°C)"
+          "room_name": "Raumname",
+          "room_sensor": "Raumtemperaturfühler",
+          "climate_entity": "Thermostat des Raums",
+          "external_temperature_input_entity": "Temperatureingang am Thermostat (optional)",
+          "window_sensors": "Fensterkontakte in diesem Raum (optional)",
+          "room_presence_sensors": "Präsenzsensoren in diesem Raum (optional)",
+          "external_heating_request_entity": "Externes Heizsignal (optional)",
+          "external_heating_target_entity": "Zieltemperatur bei aktivem Heizsignal (optional)",
+          "w100_setpoint_entity": "Aqara-W100-Sollwertquelle für diesen Raum (optional)",
+          "household_presence_entities": "Personen für die hausweite Abwesenheitserkennung"
         },
         "data_description": {
-          "w100_setpoint_entity": "Änderungen an diesem Sollwert setzen das aktuelle Ziel aller zugeordneten Räume bis zur eingestellten Höchstdauer oder zum täglichen Reset.",
-          "master_off_entity": "Ein-Schalter-Logik: An gibt alle Räume frei; Aus sperrt Heizanforderungen. Der separate Ventilschutz bleibt unberührt.",
-          "outdoor_temperature_sensor": "Wird gemeinsam mit den übrigen zentralen Heizsperren für alle Räume verwendet."
+          "room_sensor": "Dieser Fühler bestimmt die Ist-Temperatur, die Smart Heating für diesen Raum auswertet.",
+          "external_temperature_input_entity": "Wenn du einen kompatiblen Temperatureingang auswählst, überträgt Smart Heating den Raumfühler dorthin.",
+          "window_sensors": "Ein offener oder nicht verfügbarer Kontakt sperrt die Heizanforderung dieses Raums.",
+          "room_presence_sensors": "Wenn alle ausgewählten Sensoren lange genug inaktiv sind, gilt das Profil für einen unbelegten Raum.",
+          "external_heating_request_entity": "Wähle ein Binary-Sensor- oder input_boolean-Signal. Die externe Automation muss es nach Ende der Anforderung wieder ausschalten.",
+          "external_heating_target_entity": "Zusammen mit dem Heizsignal übernimmt Smart Heating einen gültigen Wert von 5 bis 30 °C als Raumziel. Bei ausgeschaltetem Signal gilt wieder Zeitplan oder Profil. Sicherheits-Sperren, Abwesenheit und manuelle/W100-Ziele haben Vorrang.",
+          "w100_setpoint_entity": "Änderungen an diesem Sollwert setzen das aktuelle Ziel dieses Raums bis zur Höchstdauer oder zum täglichen Reset. Dieselbe W100-Quelle kann mehreren Räumen zugeordnet werden."
         }
       }
     }
@@ -64,17 +77,16 @@
   "entity": {
     "select": {
       "profile": {
-        "name": "Global heating profile",
+        "name": "Globales Heizprofil",
         "state": {
-          "schedule": "Schedule",
+          "schedule": "Zeitplan",
           "normal": "Normal",
-          "night": "Night",
-          "comfort": "Comfort",
+          "night": "Nacht",
+          "comfort": "Komfort",
           "eco": "Eco",
-          "away": "Away"
+          "away": "Abwesend"
         }
       }
     }
   }
 }
-

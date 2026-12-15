@@ -1,5 +1,5 @@
 /* Smart Heating Control: responsive overview with an in-card room detail dialog. */
-const SMART_HEATING_VERSION = "0.5.0";
+const SMART_HEATING_VERSION = "0.6.0";
 const SMART_HEATING_PROFILE_FIELDS = [
   ["normal_temperature", "Normal-Grundwert"],
   ["night_temperature", "Nacht"],
@@ -202,5 +202,4 @@ class SmartHeatingCard extends HTMLElement {
 customElements.define("smart-heating-card", SmartHeatingCard);
 window.customCards = window.customCards || [];
 window.customCards.push({type:"smart-heating-card", name:"Smart Heating", description:"Responsive multi-room heating overview with room detail overlay", preview:true});
-
 

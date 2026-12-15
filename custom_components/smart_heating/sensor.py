@@ -95,6 +95,7 @@ class RoomDiagnostic(CoordinatorEntity, SensorEntity):
                 if key.endswith("_temperature") and key != "idle_temperature"
             },
             "room_settings": profiles.room_settings.get(self.entry.entry_id, {}),
+            "valve_protection_active": self.coordinator.valve_protection_active,
             "external_temperature_sync_status": data.get("external_temperature_sync_status", self.coordinator.external_temperature_sync_status),
             "w100_binding": {
                 "entity_id": (w100_entity_id := self.coordinator.options.get("w100_setpoint_entity")),
@@ -117,7 +118,7 @@ class RoomDiagnostic(CoordinatorEntity, SensorEntity):
             "learning_enabled": self.coordinator.options.get("learning_enabled", True),
             "learning_actively_observing": self.coordinator.options.get("learning_enabled", True) and self.coordinator.options.get("control_enabled", False),
             "predicted_overshoot_c": data.get("predicted_overshoot", 0),
-            "override_source": override.source if override else ("w100" if w100_active else None),
+            "override_source": override.source if override else ("w100" if w100_active else "external" if data.get("external_heating_request_active") else None),
             "override_expires_at": (
                 override.expires_at.isoformat()
                 if override
@@ -132,5 +133,10 @@ class RoomDiagnostic(CoordinatorEntity, SensorEntity):
             "outdoor_temperature": data.get("outdoor_temperature"),
             "room_unoccupied": data.get("room_unoccupied", False),
             "room_presence_sensors": self.coordinator.options.get("room_presence_sensors", []),
+            "external_heating_request_entity": self.coordinator.options.get("external_heating_request_entity"),
+            "external_heating_target_entity": self.coordinator.options.get("external_heating_target_entity"),
+            "external_heating_request_status": data.get("external_heating_request_status", "not_configured"),
+            "external_heating_request_active": data.get("external_heating_request_active", False),
+            "external_heating_target": data.get("external_heating_target"),
         }
 

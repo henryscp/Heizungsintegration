@@ -12,7 +12,7 @@
           "w100_setpoint_entity": "Aqara-W100-Sollwert für diesen Raum (optional)",
           "window_sensors": "Fensterkontakte in diesem Raum (optional)",
           "room_presence_sensors": "Präsenzsensoren in diesem Raum (optional)",
-          "household_presence_entities": "Personen für die hausweite Anwesenheitserkennung (Büro-Pilot)"
+          "household_presence_entities": "Personen für die hausweite Anwesenheitserkennung (Pilotraum)"
         }
       }
     },
@@ -41,7 +41,7 @@
           "w100_setpoint_entity": "Aqara-W100-Sollwert für diesen Raum (optional)",
           "window_sensors": "Fensterkontakte in diesem Raum (optional)",
           "room_presence_sensors": "Präsenzsensoren in diesem Raum (optional)",
-          "household_presence_entities": "Personen für die hausweite Anwesenheitserkennung (Büro-Pilot)"
+          "household_presence_entities": "Personen für die hausweite Anwesenheitserkennung (Pilotraum)"
         }
       }
     }
@@ -62,4 +62,3 @@
     }
   }
 }
-
