@@ -50,7 +50,14 @@ class SafetyTests(unittest.TestCase):
         self.assertTrue(safety.outdoor_temperature_blocks("20", 18, unit="°F"))
         self.assertTrue(safety.outdoor_temperature_blocks("20", 18, unit=None))
 
+    def test_valve_protection_requires_master_off_or_warm_outdoors(self):
+        self.assertTrue(safety.valve_protection_allowed(True, "off", "6", "°C", 16.5))
+        self.assertFalse(safety.valve_protection_allowed(True, "on", "6", "°C", 16.5))
+        self.assertTrue(safety.valve_protection_allowed(True, "on", "17", "°C", 16.5))
+        self.assertFalse(safety.valve_protection_allowed(True, "unavailable", "unknown", "°C", 16.5))
+        self.assertFalse(safety.valve_protection_allowed(False, None, "20", "°F", 16.5))
+        self.assertFalse(safety.valve_protection_allowed(False, None, "1000", "°C", 16.5))
+
 
 if __name__ == "__main__":
     unittest.main()
-

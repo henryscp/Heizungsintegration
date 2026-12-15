@@ -23,6 +23,7 @@ from .const import (
     CONF_MASTER_OFF_ENTITY, CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_CUTOFF,
     CONF_EXTERNAL_TEMP_INPUT, CONF_EXTERNAL_TEMP_SYNC,
     CONF_EXTERNAL_TEMP_SOURCE_SELECT,
+    CONF_EXTERNAL_HEATING_REQUEST, CONF_EXTERNAL_HEATING_TARGET,
     CONF_W100_SETPOINT_ENTITY,
     CONF_LEARNING_ENABLED,
     CONF_NIGHT_TEMPERATURE,
@@ -42,6 +43,7 @@ from .coordinator import RoomCoordinator
 from .profiles import GlobalProfiles
 from .w100 import changed_setpoint
 from .temperature_sync import supports_external_temperature_source
+from .valve_protection import ValveProtectionManager
 
 
 async def async_setup(hass: HomeAssistant, config: dict) -> bool:
@@ -66,7 +68,7 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
         hass,
         frontend_url_path="smart-heating",
         webcomponent_name="smart-heating-panel",
-        module_url="/smart-heating/panel.js?v=0.5.0",
+        module_url="/smart-heating/panel.js?v=0.6.0",
         sidebar_title="Heizung",
         sidebar_icon="mdi:radiator",
         require_admin=False,
@@ -197,7 +199,7 @@ async def _async_register_services(hass: HomeAssistant) -> None:
         if not isinstance(raw, dict):
             raise HomeAssistantError("Room settings must be an object")
         room_values = _validate_numbers(raw)
-        for key in ("control_enabled", "office_pilot"):
+        for key in ("control_enabled", "office_pilot", "valve_protection_enabled"):
             if key in raw:
                 if not isinstance(raw[key], bool):
                     raise HomeAssistantError(f"{key} must be true or false")
@@ -399,6 +401,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEnt
         CONF_EXTERNAL_TEMP_INPUT, CONF_EXTERNAL_TEMP_SYNC,
         CONF_EXTERNAL_TEMP_SOURCE_SELECT, CONF_WINDOW_SENSORS,
         CONF_ROOM_PRESENCE_SENSORS, CONF_W100_SETPOINT_ENTITY,
+        CONF_EXTERNAL_HEATING_REQUEST, CONF_EXTERNAL_HEATING_TARGET,
     )
     migrated_mapping = {key: migrated_values[key] for key in mapping_keys if key in migrated_values}
     if any(entry_values.get(key) != value for key, value in migrated_mapping.items()):
@@ -440,6 +443,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEnt
     coordinator.update_state_listeners()
     await coordinator.async_config_entry_first_refresh()
     domain_data[entry.entry_id] = coordinator
+    if domain_data.get("valve_protection_manager") is None:
+        domain_data["valve_protection_manager"] = ValveProtectionManager(hass)
     await _async_register_panel(hass)
     await _async_register_services(hass)
     _async_update_w100_listener(hass, profiles)
@@ -456,11 +461,13 @@ async def async_unload_entry(hass: HomeAssistant, entry: config_entries.ConfigEn
         coordinator.remove_state_listeners()
     hass.data[DOMAIN].pop(entry.entry_id, None)
     if not any(hasattr(value, "async_request_refresh") for value in hass.data[DOMAIN].values()):
+        valve_manager = hass.data[DOMAIN].pop("valve_protection_manager", None)
+        if valve_manager is not None:
+            valve_manager.cancel()
         cancel = hass.data[DOMAIN].pop("w100_listener_cancel", None)
         if cancel:
             cancel()
         frontend.async_remove_panel(hass, "smart-heating", warn_if_unknown=False)
         hass.data[DOMAIN]["panel_registered"] = False
     return True
-
 

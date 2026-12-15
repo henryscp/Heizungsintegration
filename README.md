@@ -1,79 +1,83 @@
-# Smarte Heizungssteuerung
+# Smart Heating Control
 
-Eine eigenständige Home-Assistant-Custom-Integration mit einer grafischen Heizungsseite direkt in der linken Seitenleiste. Die Räume werden einzeln eingerichtet; Temperaturprofile, Wochenzeiten und Regelungsoptionen werden anschließend auf der Seite **Heizung** bedient. Es sind weder ein Dashboard noch ein Schedule-, Temperatur- oder Konfigurationshelfer erforderlich.
+Smart Heating Control ist eine Home-Assistant-Integration zur raumweisen Heizungsregelung. Sie bringt eine eigene Seite **Heizung** in die Seitenleiste. Profile, Wochenpläne und Regelungswerte werden grafisch in Home Assistant verwaltet; für die Grundfunktionen brauchst du keine Temperatur- oder Zeitplanhelfer.
 
-## Bedienung
+## Funktionen
 
-Unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** wählst du Raumfühler, Thermostat sowie optional dessen Temperatureingang, Fensterkontakte, Präsenzsensoren und den W100-Sollwert für genau diesen Raum. Der ausgewählte Raumfühler wird regelmäßig auf den Thermostateingang synchronisiert; eine zusätzliche Auswahl eines zweiten Thermostatfühlers ist nicht erforderlich. Die Personen für die hausweite Abwesenheit wählst du im selben „Raumgeräte“-Dialog des automatisch markierten ersten Pilotraums. Als Raumfühler darfst du den W100-Messsensor nur auswählen, wenn er tatsächlich die Temperatur dieses Raums repräsentiert. Für jeden weiteren Raum wird ein eigener Raum-Eintrag hinzugefügt; die Lovelace-Karte zeigt nur die tatsächlich eingerichteten Räume. Danach erscheint **Heizung** in der Home-Assistant-Seitenleiste. Der sichtbare Knopf **Zur Startseite** führt zurück zur HA-Startseite.
+- Gemeinsame Profile für Normal, Nacht, Komfort, Eco und Abwesend sowie ein Wochenplan pro Raum
+- Raumfühler, Thermostat, Fensterkontakte und Präsenzsensoren pro Raum
+- Optionale Synchronisierung des Raumfühlers auf einen externen Temperatureingang des Thermostats
+- Optionales externes Automationssignal mit zugehörigem Raumziel in °C
+- Zeitlich begrenzte manuelle Raumziele und Aqara-W100-Sollwertsteuerung
+- Hausweite Heizfreigabe und Außentemperatur-Sperre
+- Wöchentlicher Ventilschutz pro Raum mit Wiederherstellung des vorherigen Sollwerts und Betriebsmodus
+- Adaptive Aufwärm- und Nachwärmeschätzung, Lernverlauf und Diagnose
+- Optionale Lovelace-Karte für ein Dashboard
 
-## Änderungen in v0.5.0
+Die Heizungsseite zeigt Ist- und Zieltemperatur, Profil, Heizbedarf und Schutzstatus. Im Wochenplan kannst du Zeitstufen bearbeiten, den heutigen Tag automatisch anzeigen lassen und einen Tagesplan auf andere Tage kopieren. Die Profilwerte und Zeitpläne liegen im Integrationsspeicher; du musst dafür keine Helfer anlegen.
 
-- Das Thermostat zeigt im normalen Betrieb stets das berechnete Raumziel, auch wenn gerade kein Heizbedarf anliegt. Manuelle Thermostat- und W100-Ziele bleiben dadurch als aktuelles Raumziel sichtbar.
-- Ein ausgeschaltetes Thermostat wird von Sollwertschreibungen nicht wieder aktiviert.
-- Der Heizung-Hauptschalter hat fest die Semantik „An = Heizung freigegeben, Aus = gesperrt“. Bei „Aus“ schreibt Smart Heating keine Raum-Sollwerte und lässt den bestehenden Ventilschutz unberührt.
-- W100-Änderungen steuern die zugeordneten Räume unabhängig von der aktuellen Zeitplanstufe. Das Ziel endet beim früheren Zeitpunkt aus einstellbarer Höchstdauer und täglicher Reset-Uhrzeit (Standard: 2 Stunden bzw. 03:30 Uhr); ein Zeitplanwechsel beendet es nicht. Beide Ablaufwerte lassen sich in den W100-Einstellungen ändern.
+## Installation und erste Einrichtung
 
-## Änderungen in v0.4.8
+Installiere die Integration über HACS und starte Home Assistant neu. Füge anschließend **Smart Heating Control** unter **Einstellungen → Geräte & Dienste → Integration hinzufügen** hinzu. Der erste angelegte Raum wird als Pilot markiert; du kannst mit dem Raum beginnen, den du zuerst übernehmen möchtest.
 
-- Der Zeitplan kann den ausgewählten Tagesplan mit einem Klick auf alle sieben Wochentage kopieren. Änderungen bleiben ein Entwurf, bis „Änderungen speichern“ gedrückt wird.
-- Das Raumziel in der Dashboard-Karte und im Detailfenster kommt aus dem berechneten Ziel der Integration, nicht aus dem möglicherweise abweichenden Thermostat-Sollwert.
-- Eine Zieländerung im Raumdetail stellt bei zugeordnetem Aqara W100 dessen Sollwert ein und wird als aktuelles Raumziel bis zur eingestellten Höchstdauer oder zum täglichen Reset verwendet. Ohne W100 bleibt der befristete Raum-Override verfügbar.
-- Dieselbe W100-Sollwertquelle kann mehreren Räumen zugeordnet werden. Diese Räume erhalten denselben temporären W100-Zielwert.
-- Zentrale Heizsperren lassen sich mit der nativen Entity-Auswahl im „Raumgeräte“-Dialog des Pilotraums konfigurieren; die Heizungsseite zeigt die aktuelle Auswahl.
-- Der Startseitenknopf in der Seitenleistenansicht ist immer sichtbar.
+Im Dialog **Raumgeräte** ordnest du die Entitäten dieses Raums zu:
 
-## Änderungen in v0.4.7
+1. Raumname und externen Raumtemperaturfühler
+2. Thermostat und – falls unterstützt – dessen Temperatureingang für den Raumfühler
+3. Fensterkontakte und Präsenzsensoren des Raums
+4. Optional ein externes Automationssignal und die zugehörige Zieltemperatur
+5. Optional den Aqara-W100-Sollwertausgang
 
-- Optionale Entity-Auswahlen können leer bleiben, ohne eine ungültige `None`-Entity-ID zu erzeugen.
-- Eine optionale Thermostat-Quellenauswahl wird passend zum zugeordneten Thermostat automatisch erkannt; man muss keinen zweiten Fühler auswählen.
-- W100-Sollwerte werden je Raum zugeordnet. Unterschiedliche Räume können unterschiedliche W100 verwenden; vorhandene globale Zuordnungen werden einmalig auf ihre bisherigen Räume übertragen.
-- Auf der mobilen Heizungsseite gibt es einen sichtbaren Rückweg zur Home-Assistant-Startseite; die Seitenreiter bleiben horizontal erreichbar.
-- Die Entity-Auswahl in den globalen Heizsperren verwendet breitere, einheitliche Felder und kürzere, lesbare Gerätenamen.
+Der Temperaturfühler des Raums muss die tatsächliche Raumtemperatur messen. Sobald du einen passenden Thermostateingang auswählst, synchronisiert die Integration den Raumfühler dorthin. Prüfe vor dem Einschalten der aktiven Steuerung, ob dein Thermostat den externen Fühler verwendet. Die Steuerung ist anfangs ausgeschaltet und kann zunächst im Beobachtungsmodus geprüft werden.
 
-## Änderungen in v0.4.6
+Die Personen für das hausweite Abwesenheitsprofil wählst du im Dialog des ersten Raums. Globale Einstellungen wie Heizung-Hauptschalter und Außentemperatursperre bearbeitest du auf der Seite **Heizung**, nicht bei den Raumgeräten.
 
-- Raumfühler, Thermostat, Fensterkontakte, Präsenzsensoren, externer Temperatureingang und optionale Thermostat-Quellenauswahl werden gemeinsam im Dialog „Raumgeräte“ eingerichtet. Die externe Temperatur wird automatisch synchronisiert, sobald ein Temperatureingang ausgewählt ist.
-- Frühere Gerätezuordnungen für Fenster, Präsenz und externe Temperatursynchronisierung werden beim ersten Laden in die Raumgeräte-Konfiguration übernommen.
-- Der Wochenplan öffnet standardmäßig am aktuellen Wochentag und folgt beim Tageswechsel automatisch weiter.
+### Externe Automationen
 
-## Änderungen in v0.4.5
+Eine Automation kann ein `input_boolean` oder einen `binary_sensor` als Heizsignal verwenden und den zugehörigen Celsius-Zielwert in einer `input_number`, `number` oder einem Temperatursensor bereitstellen. Wenn das Signal aktiv ist und der Zielwert zwischen 5 und 30 °C liegt, übernimmt Smart Heating diesen Wert für den Raum. Die Anforderung bleibt aktiv, bis die Automation das Signal ausschaltet. Danach kehrt die Regelung zum Zeitplan oder Profil zurück. Sicherheits-Sperren, Hausabwesenheit sowie manuelle und W100-Ziele haben Vorrang. Die Automation meldet nur Zustand und Zielwert; sie darf das Thermostat nicht selbst steuern.
 
-- Aqara W100: Den Sollwertausgang mit allen oder ausgewählten Räumen verbinden. Änderungen setzen deren aktuelles Ziel zeitweise, ohne den gespeicherten Profil-Grundwert zu überschreiben; Höchstdauer und tägliche Reset-Uhrzeit sind in den Einstellungen anpassbar.
-- Lernkurve: Aufwärm- und Nachwärmeproben werden getrennt gezählt und bewertet. Lernen findet nur bei aktiver Raumsteuerung statt; Vorheizen wartet auf mindestens drei gültige Aufwärmproben.
-- Globale Heizsperren: Master-Aus und eine konfigurierbare Außentemperaturgrenze sperren den Heizbedarf. Fehlerhafte oder nicht verfügbare konfigurierte Sperrsensoren führen ebenfalls zur Sperre.
-- Externer Thermostatfühler: Raumfühler pro Raum einem Celsius-Temperatureingang zuordnen und den Abgleich ausdrücklich aktivieren. Optional kann ein passender Thermostat-Quellenwähler zwischen externem und lokalem Fühler umgestellt werden.
-- Raumdiagnose: Thermostat-Eigenmessung und Abweichung zum externen Raumfühler werden angezeigt, sofern die Einheiten vergleichbar sind.
+## Regelung und Schutz
 
-Die Heizungsseite bietet eine Raumübersicht mit Ist-/Zieltemperatur, Heizbedarf und Sicherheitsstatus, einen Raumdetaildialog für befristete manuelle Änderungen, fünf gemeinsame Temperaturprofile (Normal, Nacht, Komfort, Eco und Abwesend), einen Zeitplan-/Hausmodus sowie einen Wochenplan pro Raum mit Tagesauswahl, Profilstufen und grafischer Zeitachse. Der Wochenplan öffnet am heutigen Wochentag und folgt beim Tageswechsel automatisch weiter; einen Tagesplan kannst du auf andere Tage oder auf alle sieben Tage kopieren. Unter **Lernen & Verlauf** zeigt die Raumansicht die aufgezeichnete Raumtemperatur, das berechnete Ziel, Heizphasen sowie den Verlauf der gelernten Aufwärmrate und Nachwärme. Die Kurven verwenden Home Assistants Recorder-Daten; ausgeschlossene oder noch nicht aufgezeichnete Entities können daher keinen Verlauf liefern. Profiltemperaturen, Regelungswerte und globale Heizsperren lassen sich dort ohne Helfer bearbeiten. Raumbezogene Geräte und Sensoren werden im „Raumgeräte“-Dialog zugeordnet. Profilwerte und Wochenpläne werden im eigenen Integrationsspeicher abgelegt, nicht in input_number-Helfern. Ein Aqara W100 wird im „Raumgeräte“-Dialog einem oder mehreren Räumen zugeordnet. Sein geänderter Sollwert setzt das aktuelle Ziel der zugeordneten Räume, unabhängig vom Zeitplanprofil und bis zum früheren Zeitpunkt aus konfigurierbarer Höchstdauer und täglicher Reset-Uhrzeit (Standard: 2 Stunden bzw. 03:30 Uhr). Ein Zeitplanwechsel beendet das W100-Ziel nicht. Sobald ein externer Thermostat-Temperatureingang im Raumgeräte-Dialog ausgewählt ist, synchronisiert die Integration den Raumfühler automatisch; der Status wird auf der Heizungsseite angezeigt.
+Der Wochenplan bestimmt das aktuelle Profil. Ein global fest gewähltes Profil übersteuert die Wochenpläne. Ein unbelegter Raum kann nach dem Präsenz-Timeout ein eigenes Profil verwenden. Fensterkontakte sperren bei offenem oder nicht verfügbarem Zustand. Sind die Hauspersonen ausgewählt, gilt das Abwesenheitsprofil nur dann, wenn alle eindeutig abwesend sind.
 
-## Sicherheit und Regelung
+Der Heizung-Hauptschalter bedeutet **An = Heizung freigegeben**, **Aus = gesperrt**. Eine konfigurierte Außentemperatursperre greift ab ihrem Grenzwert. Fehlerhafte oder nicht verfügbare Sperrsensoren sperren vorsichtshalber.
 
-- Jeder Raum besitzt einen separaten Config Entry. Der erste angelegte Raum wird automatisch als Pilotraum gekennzeichnet; diese Markierung aktiviert keine eigene Schutzfunktion. Aktive Sollwertsteuerung bleibt standardmäßig ausgeschaltet.
-- Die globale Moduswahl „Zeitplan“ verwendet die im Integrationsspeicher abgelegten Wochenpläne. Ein fest gewähltes globales Profil übersteuert die Raumzeitpläne, bis wieder „Zeitplan“ aktiviert wird.
-- Die Regelung nutzt den ausgewählten externen Raumfühler, Hysterese, gelernte Aufwärmrate und Nachwärme. Vorheizen erfolgt nur innerhalb der konfigurierten Grenze.
-- Im normalen Betrieb entspricht der Sollwert am Thermostat stets dem berechneten Raumziel, auch wenn gerade kein Heizbedarf anliegt. Bei ungültigem Fühler oder einer Fenster-/Außentemperatursperre wird stattdessen der konfigurierte Sicherheits-Sollwert verwendet. Das Abwesenheitsprofil bleibt ein normales Raumziel. Ein ausgeschaltetes Thermostat bleibt unangetastet.
-- Manuelle Raumänderungen laufen nach der eingestellten Dauer ab. Quellen haben eine Priorität; Sicherheitsentscheidungen können dadurch nicht von einer niedrigeren Quelle verdrängt werden.
-- Ein ausgewählter Fensterkontakt sperrt die Heizung bei „offen“, „unknown“, „unavailable“ oder fehlender Entity. Ein Raum-Präsenzsensor senkt das Profil erst nach der konfigurierten Inaktivitätszeit; bei unbekanntem Zustand bleibt das normale Profil erhalten.
-- Das globale Abwesenheitsprofil greift nur, wenn mindestens eine Person ausgewählt ist und alle ausgewählten Personen explizit `not_home` melden. Unbekannte Zustände gelten nicht als Abwesenheit.
-- Diagnoseentitäten dokumentieren Raumtemperatur, Ziel, Heizbedarf, Entscheidung, Lernqualität, Sensorabweichung sowie Präsenz-, Fenster- und globale Heizsperren.
-- Die adaptive Lernfunktion sammelt getrennte Aufwärm- und Nachwärmeproben nur bei aktiver Raumsteuerung. Vorheizen beginnt erst nach mindestens drei gültigen Aufwärmproben; bis dahin gilt die Grundregelung.
-- Der Heizung-Hauptschalter hat fest die Semantik „An = Heizung freigegeben, Aus = gesperrt“. Bei „Aus“ schreibt Smart Heating keine Raum-Sollwerte und verändert den separaten Ventilschutz nicht. Die konfigurierte Außentemperaturgrenze sperrt ebenfalls; bei nicht verfügbarem Sperrsensor oder falscher Einheit wird fail-safe gesperrt.
-- Der externe Temperaturabgleich schreibt nur auf ausdrücklich ausgewählte Temperatureingänge. Bei einem konfigurierten Quellenwähler kann die Integration den Thermostat auf den externen Fühler schalten; beim Abschalten wird – falls angeboten – auf den lokalen Fühler zurückgestellt.
+Der Ventilschutz wird pro Raum eingeschaltet. Er läuft montags um 12 Uhr, wenn die Heizfreigabe ausgeschaltet ist oder die Außentemperatur über dem Grenzwert liegt. Das Thermostat wird für zwei Minuten auf 23 °C und für eine Minute auf 12 °C gestellt. Danach stellt Smart Heating den zuvor geltenden Sollwert und Betriebsmodus wieder her. Währenddessen pausieren die normale Sollwertausgabe und das Lernen für diesen Raum.
 
-## Installation zur Entwicklung
+Manuelle Änderungen und W100-Ziele gelten befristet. Ein W100 kann pro Raum zugeordnet werden; dieselbe Quelle kann mehreren Räumen zugewiesen sein. Sein Ziel gilt unabhängig von der aktuellen Zeitplanstufe bis zum früheren Zeitpunkt aus der eingestellten Höchstdauer und der täglichen Reset-Uhrzeit. Der Zeitplanwechsel beendet es nicht.
 
-Kopiere `custom_components/smart_heating` nach `config/custom_components/` und starte Home Assistant neu. Füge die Integration über **Einstellungen → Geräte & Dienste** hinzu. Die Integration registriert ihre Seitenleistenoberfläche automatisch; Dashboard-Ressourcen oder eine Lovelace-Karte müssen nicht angelegt werden.
+Die adaptive Funktion sammelt getrennte Beobachtungen zur Aufwärmrate und Nachwärme. Vorheizen beginnt erst nach genügend gültigen Lernproben. Verlaufskurven benötigen Recorder-Daten für die betreffenden Entitäten.
+
+## Badezimmer- und Duschfunktionen
+
+Eine bestehende Dusch-Erkennungsautomation kann über ein externes Heizsignal und den zugehörigen Celsius-Zielwert eingebunden werden. Sie kann weiter Feuchte erkennen und etwa das Badlicht steuern; die Automation soll keine Thermostat-Sollwerte senden. Smart Heating übernimmt das Raumziel und den Raum-Ventilschutz.
+
+Eine separate Home-Assistant-Automation kann die Dusche künftig erkennen und einen Zustand an Smart Heating melden. Damit beide Systeme sich nicht widersprechen, soll die Automation selbst keine Thermostat-Sollwerte schreiben; die Integration soll allein das Raumziel und den Thermostat steuern. Die vorhandene Bad- und Duschsteuerung bleibt bis zur vollständigen Umsetzung und Prüfung unverändert.
 
 ## Optionale Dashboard-Karte
 
-Wenn du die Übersicht und Profiltemperaturen zusätzlich im Dashboard bedienen möchtest, füge unter **Einstellungen → Dashboards → Ressourcen** die JavaScript-Modul-Ressource `/smart-heating/smart-heating-card.js` hinzu. Lege danach eine manuelle Karte mit `type: custom:smart-heating-card` an. Die Karte erkennt die Räume und das globale Heizprofil automatisch; du musst keine Entity-IDs in der Kartenkonfiguration eintragen. Im Raumdetail siehst du den aktiven Profilnamen, den ausgewählten Temperaturfühler und eine verständliche Reglerentscheidung. Im Kartenbereich **Profiltemperaturen** kannst du Normal, Nacht, Komfort, Eco und Abwesend bearbeiten und speichern. Die Seitenleistenseite **Heizung** bleibt weiterhin verfügbar.
+Die Seitenleistenseite funktioniert ohne Lovelace-Karte. Wenn du zusätzlich eine Karte im Dashboard möchtest, füge unter **Einstellungen → Dashboards → Ressourcen** die JavaScript-Modul-Ressource `/smart-heating/smart-heating-card.js` hinzu. Erstelle dann eine manuelle Karte vom Typ `custom:smart-heating-card`. Die Karte erkennt konfigurierte Räume und Profilwerte automatisch.
 
-## Noch geplante Regelungsfunktionen
+## Änderungen
 
-Ein zentraler Ventilschutz und die Übernahme der Badezimmer-/Benachrichtigungslogik als optionale Raumfunktionen bleiben offen. Vor ihrer Umsetzung müssen Gerätefunktionen und bestehende Automationen je Raum geprüft werden; aktive Bestandsautomationen werden nicht automatisch verändert. W100 und externe Thermostat-Temperatursynchronisierung müssen nach der Installation für die tatsächlich vorhandenen Entities pro Raum zugeordnet und im Beobachtungsmodus kontrolliert werden.
+### v0.5.0
 
-## Noch vor dem Büro-Pilot zu prüfen
+- Das Thermostat zeigt im normalen Betrieb das berechnete Raumziel; ein ausgeschaltetes Thermostat wird nicht durch Sollwertschreibungen wieder aktiviert.
+- Der Heizung-Hauptschalter sperrt bei **Aus** die Sollwertschreibungen und lässt den separaten Ventilschutz unberührt.
+- W100-Ziele steuern zugeordnete Räume unabhängig von der Zeitplanstufe und laufen nach der Höchstdauer oder zum täglichen Reset ab – je nachdem, was zuerst eintritt.
 
-Die aktuellen Raumfühler- und Thermostat-Entities müssen bei der Einrichtung ausgewählt werden. Vor Aktivierung ist mit dem konkret gewählten Climate-Gerät zu prüfen, wie es Sollwerte im Leerlauf annimmt und ob Idle-/Heat-Verhalten passt. Bis dahin bleibt aktive Steuerung aus. Badezimmer, bestehende Automationen, Helfer, SHC und Velair gehören nicht zum Projekt und werden nicht verändert.
+### v0.6.0 – in Vorbereitung
 
+- Globale Heizfreigabe und Außentemperatursperre lassen sich zentral auf der Heizungsseite einstellen.
+- Für den Außentemperaturfühler werden nur Celsius-Temperatursensoren angeboten.
+- Der Raumgeräte-Dialog enthält keine globalen Heizsperren mehr.
+- Ein externes Signal-/Zielwertpaar kann ein vorübergehendes Raumziel auslösen. Smart Heating bleibt allein für die Thermostatsteuerung zuständig.
+- Die Raumgerätefelder sind nach Raumfühler, Thermostat, Raumsensoren und Steuereingängen angeordnet.
+- Der native wöchentliche Ventilschutz kann für jeden Raum einzeln aktiviert werden. Er läuft nur bei Heizfreigabe-Aus oder über der Außentemperaturgrenze und stellt anschließend den vorherigen Thermostatmodus und Sollwert wieder her.
 
+## Noch offene Funktionen
+
+- Verknüpfung der Bad- und Fensterbenachrichtigungen mit dem bestehenden Benachrichtigungsskript
+- Prüfung der konkreten Raumgeräte und des externen Thermostateingangs vor dem Wechsel eines bestehenden Raums
+
+Vor einem Wechsel des Badezimmers müssen die offenen Funktionen mit den bestehenden Geräten und Automationen abgeglichen und getestet sein. Die Integration schaltet oder löscht bestehende Automationen und Helfer nicht automatisch.

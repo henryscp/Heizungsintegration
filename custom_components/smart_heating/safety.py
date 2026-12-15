@@ -1,5 +1,7 @@
 """Pure safety and presence policy helpers."""
 
+import math
+
 
 def window_blocks_heating(states: list[str | None]) -> bool:
     """Treat an open, missing, or invalid window contact as a heating block."""
@@ -35,3 +37,21 @@ def outdoor_temperature_blocks(state: str | None, cutoff: float, unit: str | Non
         return True
     return temperature >= cutoff
 
+
+def valve_protection_allowed(
+    master_configured: bool,
+    master_state: str | None,
+    outdoor_state: str | None,
+    outdoor_unit: str | None,
+    cutoff: float,
+) -> bool:
+    """Run the weekly exercise only with heating disabled or warm outdoors."""
+    if master_configured and master_state == "off":
+        return True
+    if outdoor_unit not in ("°C", "C", "℃"):
+        return False
+    try:
+        temperature = float(outdoor_state)
+    except (TypeError, ValueError):
+        return False
+    return math.isfinite(temperature) and -60 <= temperature <= 70 and temperature > cutoff
