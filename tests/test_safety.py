@@ -38,11 +38,9 @@ class SafetyTests(unittest.TestCase):
         self.assertFalse(safety.room_presence_clear(["unavailable"]))
         self.assertFalse(safety.room_presence_clear([]))
 
-    def test_master_shutdown_supports_both_switch_polarities(self):
-        self.assertTrue(safety.master_off_blocks("on"))
-        self.assertFalse(safety.master_off_blocks("off"))
-        self.assertFalse(safety.master_off_blocks("on", on_means_heating=True))
-        self.assertTrue(safety.master_off_blocks("off", on_means_heating=True))
+    def test_master_switch_on_enables_heating_and_off_blocks_it(self):
+        self.assertFalse(safety.master_off_blocks("on"))
+        self.assertTrue(safety.master_off_blocks("off"))
         self.assertTrue(safety.master_off_blocks("unavailable"))
 
     def test_outdoor_cutoff_and_unavailable_sensor(self):
@@ -55,3 +53,4 @@ class SafetyTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

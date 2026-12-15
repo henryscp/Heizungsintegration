@@ -47,6 +47,20 @@ class Decision:
     predicted_overshoot: float
 
 
+def actuator_target(
+    target: float,
+    idle_temperature: float,
+    *,
+    safety_blocked: bool = False,
+    master_blocked: bool = False,
+    thermostat_off: bool = False,
+) -> float | None:
+    """Keep the room target visible unless a safety block or master shutdown applies."""
+    if master_blocked or thermostat_off:
+        return None
+    return idle_temperature if safety_blocked else target
+
+
 def decide(
     current: float,
     target: float,
@@ -146,3 +160,4 @@ def _quality(samples: int) -> str:
     if samples < 10:
         return "developing"
     return "many_observations"
+

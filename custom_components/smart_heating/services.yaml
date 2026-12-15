@@ -53,14 +53,10 @@ set_global_settings:
           step: 0.5
           unit_of_measurement: °C
     master_off_entity:
-      name: Master-Schalter oder Sperre
+      name: Heizung-Hauptschalter (An = freigegeben, Aus = gesperrt)
       selector:
         entity:
           domain: [input_boolean, switch, binary_sensor]
-    master_on_means_heating:
-      name: An bedeutet Heizung freigegeben
-      selector:
-        boolean:
     outdoor_temperature_sensor:
       name: Außentemperaturfühler
       selector:
@@ -75,6 +71,18 @@ set_global_settings:
           max: 35
           step: 0.5
           unit_of_measurement: °C
+    w100_max_duration_minutes:
+      name: Maximale Gültigkeitsdauer für W100-Ziele
+      selector:
+        number:
+          min: 5
+          max: 1440
+          step: 5
+          unit_of_measurement: min
+    w100_reset_time:
+      name: Tägliche Reset-Uhrzeit für W100-Ziele
+      selector:
+        text:
 set_household_presence:
   name: Anwesenheitspersonen speichern
   description: Wählt Personen aus; Abwesend wird nur aktiviert, wenn alle ausgewählten Personen not_home sind.

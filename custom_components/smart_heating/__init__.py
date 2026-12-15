@@ -1,6 +1,7 @@
 """Smart Heating Control integration."""
 
 import json
+import re
 from pathlib import Path
 
 import voluptuous as vol
@@ -19,7 +20,7 @@ from .const import (
     CONF_HYSTERESIS,
     CONF_IDLE_TEMPERATURE,
     CONF_HOUSEHOLD_PRESENCE,
-    CONF_MASTER_OFF_ENTITY, CONF_MASTER_ON_MEANS_HEATING, CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_CUTOFF,
+    CONF_MASTER_OFF_ENTITY, CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_CUTOFF,
     CONF_EXTERNAL_TEMP_INPUT, CONF_EXTERNAL_TEMP_SYNC,
     CONF_EXTERNAL_TEMP_SOURCE_SELECT,
     CONF_W100_SETPOINT_ENTITY,
@@ -65,7 +66,7 @@ async def _async_register_panel(hass: HomeAssistant) -> None:
         hass,
         frontend_url_path="smart-heating",
         webcomponent_name="smart-heating-panel",
-        module_url="/smart-heating/panel.js?v=0.4.8",
+        module_url="/smart-heating/panel.js?v=0.5.0",
         sidebar_title="Heizung",
         sidebar_icon="mdi:radiator",
         require_admin=False,
@@ -82,6 +83,7 @@ def _validate_numbers(values: dict) -> dict:
         "away_temperature": (5, 30), "idle_temperature": (5, 25),
         "hysteresis": (0.1, 2), "overshoot_limit": (0, 2),
         "preheat_max_hours": (0, 4), "override_ttl_minutes": (5, 1440),
+        "w100_max_duration_minutes": (5, 1440),
         CONF_PRESENCE_TIMEOUT: (1, 240),
     }
     result = {}
@@ -101,6 +103,10 @@ def _validate_numbers(values: dict) -> dict:
             if not low <= value <= high:
                 raise HomeAssistantError(f"{key} must be between {low} and {high}")
             result[key] = value
+        elif key == "w100_reset_time":
+            if not isinstance(raw, str) or not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", raw):
+                raise HomeAssistantError("w100_reset_time must use HH:MM format")
+            result[key] = raw
     return result
 
 
@@ -155,10 +161,6 @@ async def _async_register_services(hass: HomeAssistant) -> None:
 
     async def set_global_settings(call: ServiceCall) -> None:
         values = _validate_numbers(call.data)
-        if CONF_MASTER_ON_MEANS_HEATING in call.data:
-            if not isinstance(call.data[CONF_MASTER_ON_MEANS_HEATING], bool):
-                raise HomeAssistantError("master_on_means_heating must be true or false")
-            values[CONF_MASTER_ON_MEANS_HEATING] = call.data[CONF_MASTER_ON_MEANS_HEATING]
         for key, domains in ((CONF_MASTER_OFF_ENTITY, ("input_boolean.", "switch.", "binary_sensor.")), (CONF_OUTDOOR_SENSOR, ("sensor.",))):
             if key in call.data:
                 entity_id = call.data[key] or None
@@ -382,7 +384,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: config_entries.ConfigEnt
             key: entry_values[key]
             for key in (
                 CONF_MASTER_OFF_ENTITY,
-                CONF_MASTER_ON_MEANS_HEATING,
                 CONF_OUTDOOR_SENSOR,
                 CONF_OUTDOOR_CUTOFF,
             )
@@ -461,4 +462,5 @@ async def async_unload_entry(hass: HomeAssistant, entry: config_entries.ConfigEn
         frontend.async_remove_panel(hass, "smart-heating", warn_if_unknown=False)
         hass.data[DOMAIN]["panel_registered"] = False
     return True
+
 

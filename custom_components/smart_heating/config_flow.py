@@ -13,7 +13,6 @@ from .const import (
     CONF_EXTERNAL_TEMP_SYNC,
     CONF_HOUSEHOLD_PRESENCE,
     CONF_MASTER_OFF_ENTITY,
-    CONF_MASTER_ON_MEANS_HEATING,
     CONF_OUTDOOR_SENSOR,
     CONF_OUTDOOR_CUTOFF,
     CONF_ROOM_PRESENCE_SENSORS,
@@ -98,10 +97,6 @@ def _room_schema(values: dict) -> vol.Schema:
                 selector.EntitySelectorConfig(domain=domains, multiple=False)
             )
         schema[vol.Optional(
-            CONF_MASTER_ON_MEANS_HEATING,
-            default=bool(values.get(CONF_MASTER_ON_MEANS_HEATING, False)),
-        )] = selector.BooleanSelector()
-        schema[vol.Optional(
             CONF_OUTDOOR_CUTOFF,
             default=values.get(CONF_OUTDOOR_CUTOFF, 18.0),
         )] = selector.NumberSelector(
@@ -132,7 +127,6 @@ class SmartHeatingConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             if user_input[CONF_OFFICE_PILOT]:
                 for key in (CONF_MASTER_OFF_ENTITY, CONF_OUTDOOR_SENSOR):
                     user_input[key] = user_input.get(key) or None
-                user_input.setdefault(CONF_MASTER_ON_MEANS_HEATING, False)
                 user_input.setdefault(CONF_OUTDOOR_CUTOFF, 18.0)
             mapping_error = _validate_mapping(self.hass, user_input)
             if mapping_error:
@@ -163,7 +157,6 @@ class SmartHeatingOptionsFlow(config_entries.OptionsFlowWithReload):
             values[CONF_HOUSEHOLD_PRESENCE] = profiles.values.get(CONF_HOUSEHOLD_PRESENCE, values.get(CONF_HOUSEHOLD_PRESENCE, []))
             for key, default in (
                 (CONF_MASTER_OFF_ENTITY, None),
-                (CONF_MASTER_ON_MEANS_HEATING, False),
                 (CONF_OUTDOOR_SENSOR, None),
                 (CONF_OUTDOOR_CUTOFF, 18.0),
             ):
@@ -178,9 +171,6 @@ class SmartHeatingOptionsFlow(config_entries.OptionsFlowWithReload):
             if is_pilot:
                 for key in (CONF_MASTER_OFF_ENTITY, CONF_OUTDOOR_SENSOR):
                     user_input[key] = user_input.get(key) or None
-                user_input[CONF_MASTER_ON_MEANS_HEATING] = bool(
-                    user_input.get(CONF_MASTER_ON_MEANS_HEATING, False)
-                )
                 try:
                     user_input[CONF_OUTDOOR_CUTOFF] = float(
                         user_input.get(CONF_OUTDOOR_CUTOFF, 18.0)
@@ -199,7 +189,6 @@ class SmartHeatingOptionsFlow(config_entries.OptionsFlowWithReload):
                             key: user_input[key]
                             for key in (
                                 CONF_MASTER_OFF_ENTITY,
-                                CONF_MASTER_ON_MEANS_HEATING,
                                 CONF_OUTDOOR_SENSOR,
                                 CONF_OUTDOOR_CUTOFF,
                             )
@@ -209,4 +198,5 @@ class SmartHeatingOptionsFlow(config_entries.OptionsFlowWithReload):
         else:
             errors = {}
         return self.async_show_form(step_id="init", data_schema=_room_schema(values), errors=errors)
+
 

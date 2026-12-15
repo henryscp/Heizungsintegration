@@ -16,11 +16,11 @@ def room_presence_clear(states: list[str | None]) -> bool:
     return bool(states) and all(state == "off" for state in states)
 
 
-def master_off_blocks(state: str | None, on_means_heating: bool = False) -> bool:
-    """Block when the selected entity signals off; unavailable states fail safe."""
+def master_off_blocks(state: str | None) -> bool:
+    """The master switch is on only when heating is enabled; invalid states fail safe."""
     if state not in ("on", "off"):
         return True
-    return state == "off" if on_means_heating else state == "on"
+    return state != "on"
 
 
 def outdoor_temperature_blocks(state: str | None, cutoff: float, unit: str | None = "°C") -> bool:
@@ -34,3 +34,4 @@ def outdoor_temperature_blocks(state: str | None, cutoff: float, unit: str | Non
     if not -60 <= temperature <= 70:
         return True
     return temperature >= cutoff
+

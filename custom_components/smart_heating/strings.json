@@ -13,13 +13,12 @@
           "window_sensors": "Window contacts in this room (optional)",
           "room_presence_sensors": "Presence sensors in this room (optional)",
           "household_presence_entities": "People for household presence detection (office pilot)",
-          "master_off_entity": "Zentraler Master-Schalter / Heizsperre (alle Räume)",
-          "master_on_means_heating": "Schalter „An“ bedeutet: Heizung freigegeben",
+          "master_off_entity": "Heizung-Hauptschalter: An = freigegeben, Aus = aus (alle Räume)",
           "outdoor_temperature_sensor": "Zentraler Außentemperaturfühler (alle Räume)",
           "outdoor_heating_cutoff": "Heizsperre ab Außentemperatur (°C)"
         },
         "data_description": {
-          "w100_setpoint_entity": "Änderungen an diesem Sollwert setzen bis 03:30 Uhr das aktuelle Ziel aller zugeordneten Räume."
+          "w100_setpoint_entity": "Änderungen an diesem Sollwert setzen das aktuelle Ziel aller zugeordneten Räume bis zur eingestellten Höchstdauer oder zum täglichen Reset."
         }
       }
     },
@@ -50,14 +49,13 @@
           "window_sensors": "Window contacts in this room (optional)",
           "room_presence_sensors": "Presence sensors in this room (optional)",
           "household_presence_entities": "People for household presence detection (office pilot)",
-          "master_off_entity": "Zentraler Master-Schalter / Heizsperre (alle Räume)",
-          "master_on_means_heating": "Schalter „An“ bedeutet: Heizung freigegeben",
+          "master_off_entity": "Heizung-Hauptschalter: An = freigegeben, Aus = aus (alle Räume)",
           "outdoor_temperature_sensor": "Zentraler Außentemperaturfühler (alle Räume)",
           "outdoor_heating_cutoff": "Heizsperre ab Außentemperatur (°C)"
         },
         "data_description": {
-          "w100_setpoint_entity": "Änderungen an diesem Sollwert setzen bis 03:30 Uhr das aktuelle Ziel aller zugeordneten Räume.",
-          "master_off_entity": "Wird gemeinsam mit den übrigen zentralen Heizsperren für alle Räume verwendet.",
+          "w100_setpoint_entity": "Änderungen an diesem Sollwert setzen das aktuelle Ziel aller zugeordneten Räume bis zur eingestellten Höchstdauer oder zum täglichen Reset.",
+          "master_off_entity": "Ein-Schalter-Logik: An gibt alle Räume frei; Aus sperrt Heizanforderungen. Der separate Ventilschutz bleibt unberührt.",
           "outdoor_temperature_sensor": "Wird gemeinsam mit den übrigen zentralen Heizsperren für alle Räume verwendet."
         }
       }
@@ -79,3 +77,4 @@
     }
   }
 }
+

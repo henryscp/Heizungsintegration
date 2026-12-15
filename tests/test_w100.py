@@ -62,13 +62,25 @@ class W100Tests(unittest.TestCase):
         self.assertEqual(21.5, w100.temporary_target(18.0, "bedroom", now, {"bedroom": session}))
         self.assertEqual(18.5, w100.temporary_target(18.5, "living_room", now, {"living_room": session}))
 
-    def test_follow_up_changes_keep_the_original_reset_deadline(self):
+    def test_follow_up_change_restarts_duration_but_never_passes_daily_reset(self):
         now = datetime(2026, 12, 12, 23, 0, tzinfo=timezone.utc)
         first = w100.make_temporary_session(None, "climate.w100", ["office"], 21.0, now)
         later = w100.make_temporary_session(first, "climate.w100", ["office"], 22.0, datetime(2026, 12, 13, 1, 0, tzinfo=timezone.utc))
         self.assertEqual("2026-12-13T03:30:00+00:00", first["expires_at"])
-        self.assertEqual(first["expires_at"], later["expires_at"])
+        self.assertEqual("2026-12-13T03:00:00+00:00", later["expires_at"])
         self.assertEqual(22.0, later["temperature"])
+
+    def test_duration_and_reset_clock_are_configurable_and_earliest_wins(self):
+        now = datetime(2026, 12, 12, 22, 0, tzinfo=timezone.utc)
+        expires_after_duration = w100.make_temporary_session(None, "climate.w100", ["office"], 21.0, now, 120, "03:30")
+        expires_at_reset = w100.make_temporary_session(None, "climate.w100", ["office"], 21.0, now, 480, "03:30")
+        self.assertEqual("2026-12-13T00:00:00+00:00", expires_after_duration["expires_at"])
+        self.assertEqual("2026-12-13T03:30:00+00:00", expires_at_reset["expires_at"])
+
+    def test_configured_reset_time_is_used(self):
+        now = datetime(2026, 12, 12, 22, 0, tzinfo=timezone.utc)
+        session = w100.make_temporary_session(None, "climate.w100", ["office"], 21.0, now, 480, "01:15")
+        self.assertEqual("2026-12-13T01:15:00+00:00", session["expires_at"])
 
     def test_reset_uses_local_wall_clock_across_spring_dst(self):
         local = ZoneInfo("Europe/Berlin")
@@ -79,7 +91,7 @@ class W100Tests(unittest.TestCase):
         now = datetime(2026, 12, 12, 23, 0, tzinfo=timezone.utc)
         first = w100.make_temporary_session(None, "climate.w100_a", [], 20.5, now)
         second = w100.make_temporary_session(first, "climate.w100_b", ["office"], 21.0, datetime(2026, 12, 13, 4, 0, tzinfo=timezone.utc))
-        self.assertEqual("2026-12-14T03:30:00+00:00", second["expires_at"])
+        self.assertEqual("2026-12-13T06:00:00+00:00", second["expires_at"])
         malformed = {"all_rooms": True, "expires_at": "not-a-date"}
         self.assertFalse(w100.session_targets_room(malformed, "office", now))
 
@@ -87,12 +99,13 @@ class W100Tests(unittest.TestCase):
         old = SimpleNamespace(state="20", attributes={"temperature": 20, "current_temperature": 19})
         new_sensor_noise = SimpleNamespace(state="20", attributes={"temperature": 20, "current_temperature": 19.5})
         new_setpoint = SimpleNamespace(state="20", attributes={"temperature": 20.5, "current_temperature": 19.5})
-        self.assertIsNone(w100.changed_setpoint("climate.aqara_w100", old, new_sensor_noise))
-        self.assertEqual(20.5, w100.changed_setpoint("climate.aqara_w100", old, new_setpoint))
-        self.assertEqual(21.0, w100.changed_setpoint("input_number.heizung_temp_normal", old, SimpleNamespace(state="21", attributes={})))
-        self.assertIsNone(w100.changed_setpoint("input_number.heizung_temp_normal", old, SimpleNamespace(state="unknown", attributes={})))
+        self.assertIsNone(w100.changed_setpoint("climate.test_w100", old, new_sensor_noise))
+        self.assertEqual(20.5, w100.changed_setpoint("climate.test_w100", old, new_setpoint))
+        self.assertEqual(21.0, w100.changed_setpoint("input_number.test_heating_target", old, SimpleNamespace(state="21", attributes={})))
+        self.assertIsNone(w100.changed_setpoint("input_number.test_heating_target", old, SimpleNamespace(state="unknown", attributes={})))
 
 
 if __name__ == "__main__":
     unittest.main()
+
 

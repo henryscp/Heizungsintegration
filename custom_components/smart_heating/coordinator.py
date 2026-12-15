@@ -10,7 +10,7 @@ from homeassistant.helpers.update_coordinator import DataUpdateCoordinator
 from homeassistant.util import dt as dt_util
 from homeassistant.helpers.storage import Store
 
-from .algorithm import LearningState, decide, learn, should_preheat
+from .algorithm import LearningState, actuator_target, decide, learn, should_preheat
 from .const import (
     CONF_CLIMATE_ENTITY, CONF_COMFORT_TEMPERATURE, CONF_CONTROL_ENABLED,
     CONF_HYSTERESIS, CONF_IDLE_TEMPERATURE, CONF_LEARNING_ENABLED,
@@ -18,7 +18,7 @@ from .const import (
     CONF_PREHEAT_MAX_HOURS, CONF_PRESENCE_TIMEOUT, CONF_ROOM_PRESENCE_SENSORS,
     CONF_UNOCCUPIED_PROFILE, CONF_WINDOW_SENSORS, CONF_AWAY_TEMPERATURE,
     CONF_HOUSEHOLD_PRESENCE,
-    CONF_MASTER_OFF_ENTITY, CONF_MASTER_ON_MEANS_HEATING, CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_CUTOFF,
+    CONF_MASTER_OFF_ENTITY, CONF_OUTDOOR_SENSOR, CONF_OUTDOOR_CUTOFF,
     CONF_EXTERNAL_TEMP_INPUT, CONF_EXTERNAL_TEMP_SYNC,
     CONF_EXTERNAL_TEMP_SOURCE_SELECT,
     CONF_ECO_TEMPERATURE, CONF_NORMAL_TEMPERATURE,
@@ -187,7 +187,8 @@ class RoomCoordinator(DataUpdateCoordinator):
         household_away = self.profiles.household_is_away()
         master_entity = self.profiles.values.get(CONF_MASTER_OFF_ENTITY)
         master_state = self.hass.states.get(master_entity) if master_entity else None
-        master_blocked = bool(master_entity) and master_off_blocks(master_state.state if master_state else None, bool(self.profiles.values.get(CONF_MASTER_ON_MEANS_HEATING, False)))
+        # The single master switch now has a fixed polarity: on = heating enabled.
+        master_blocked = bool(master_entity) and master_off_blocks(master_state.state if master_state else None)
         outdoor_entity = self.profiles.values.get(CONF_OUTDOOR_SENSOR)
         outdoor_state = self.hass.states.get(outdoor_entity) if outdoor_entity else None
         outdoor_blocked = bool(outdoor_entity) and outdoor_temperature_blocks(
@@ -217,7 +218,15 @@ class RoomCoordinator(DataUpdateCoordinator):
             self.learning.reset_anchor()
             self.reason = "sensor_or_climate_unavailable"
             if self.options[CONF_CONTROL_ENABLED] and climate is not None and climate.state not in ("unknown", "unavailable"):
-                await self._async_apply_target(climate, self.options[CONF_IDLE_TEMPERATURE])
+                fallback_target = actuator_target(
+                    self.options[CONF_IDLE_TEMPERATURE],
+                    self.options[CONF_IDLE_TEMPERATURE],
+                    safety_blocked=True,
+                    master_blocked=master_blocked,
+                    thermostat_off=climate.state == "off",
+                )
+                if fallback_target is not None:
+                    await self._async_apply_target(climate, fallback_target)
             return {"current_temperature": current, "target_temperature": self.target_for_profile(), "demand": False, "reason": self.reason, "profile": self.profile, "override": active_override(self.override, now), "learning": self.learning, "window_blocked": window_blocked, "household_away": household_away, "room_unoccupied": room_unoccupied, "external_temperature_sync_status": self.external_temperature_sync_status}
         w100_manual = session_targets_room(
             self.profiles.temporary_room_normals.get(self.entry.entry_id), self.entry.entry_id, dt_util.now()
@@ -310,7 +319,15 @@ class RoomCoordinator(DataUpdateCoordinator):
                                 self.reason = "preheating_for_schedule"
         data = {"current_temperature": current, "target_temperature": target, "demand": demand, "reason": self.reason, "profile": profile, "override": override, "learning": self.learning, "predicted_overshoot": predicted, "window_blocked": window_blocked, "household_away": household_away, "room_unoccupied": room_unoccupied, "master_blocked": master_blocked, "outdoor_blocked": outdoor_blocked, "outdoor_temperature": outdoor_state.state if outdoor_state else None, "external_temperature_sync_status": self.external_temperature_sync_status, "w100_manual": w100_manual}
         if self.options[CONF_CONTROL_ENABLED]:
-            await self._async_apply_target(climate, target if demand else self.options[CONF_IDLE_TEMPERATURE])
+            applied_target = actuator_target(
+                target,
+                self.options[CONF_IDLE_TEMPERATURE],
+                safety_blocked=window_blocked or outdoor_blocked,
+                master_blocked=master_blocked,
+                thermostat_off=climate.state == "off",
+            )
+            if applied_target is not None:
+                await self._async_apply_target(climate, applied_target)
         return data
 
     async def _async_sync_external_temperature(self, sensor) -> None:
@@ -412,4 +429,5 @@ class RoomCoordinator(DataUpdateCoordinator):
         except Exception:
             self.last_applied = previous_applied
             raise
+
 
